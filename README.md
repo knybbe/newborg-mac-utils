@@ -1,9 +1,42 @@
 # Newborg Mac Utils
 
-A planned macOS 13+ menu bar utility combining Screenshot, Title-bar Menus, Snap, and Displays.
+One small macOS 13+ menu bar app with four tools:
 
-**Design only — no application code has been implemented in this repository.**
+| | |
+|---|---|
+| **Screenshot** | Resize the focused window to exact sizes or aspect ratios (16:9, the :9 modular series, …) and copy a tight, shadow-free capture to the clipboard. Based on MacScreenshot. |
+| **Window Menu** | The app's menus on the focused window's title bar, next to the traffic lights. Hover/click the pill or press **⌃⌥M**. Clean-room MIT rewrite of the MacWinMenu idea. |
+| **Snap** | Hold **⇧ Shift** while dragging a window to drop it into zones. Drop on the line between zones (or a junction) to fill the combined rectangle. Zones are **exact pixel rectangles per screen model and mode** — identical monitors share layouts, and layouts copy only between screens of the same size and scaling. Full-screen overlay editor with linked edges, magnetic snapping to zones and windows, split/merge, equal widths/heights and numeric entry. |
+| **Displays** | Zenbook Duo arrangements: **Left**, **Right**, **Tent** (both Duo screens mirror) and **Top Strip** (upper screen above the MacBook). Public Quartz Display Services transactions, 15-second Keep/Go Back confirmation, remembered per set of connected screens. |
 
-See the [approved design specification](docs/superpowers/specs/2026-11-06-newborg-mac-utils-design.md). Implementation planning begins only after Kim reviews the written specification.
+Status: **v0.1 (development)** — see [the plan](docs/superpowers/plans/2026-11-07-newborg-mac-utils-v0.1.md) and [spec](docs/superpowers/specs/2026-11-06-newborg-mac-utils-design.md).
 
-Copyright © 2026 Kim Nyberg. MIT licensed.
+## Build
+
+```bash
+swift test                 # unit tests (geometry, layouts, selection, editing, identity, planner, updater, …)
+scripts/build-app.sh       # build/Newborg Mac Utils.app (ad-hoc signed for local testing)
+scripts/build-app.sh --dmg # + build/NewborgMacUtils-<version>.dmg and .sha256
+SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh --dmg   # release signing
+```
+
+`NewborgMacUtils --render-previews <dir>` renders the popover, settings, onboarding and Snap editor to PNGs offscreen for design review (starts no modules).
+
+Nothing is installed, no permissions are reset and quarantine is never stripped by these scripts. CI runs only on the self-hosted `kny-mac` runner and respects the electricity price guard.
+
+## Permissions
+
+* **Accessibility** — move/resize windows, read app menus (Window Menu, Snap, Screenshot resize).
+* **Screen Recording** — only for window screenshots.
+
+Newborg asks only when you press *Allow…*; macOS grants them in System Settings.
+
+## Data
+
+`~/Library/Application Support/Newborg Mac Utils/` — `settings.json`, `layouts.json`, `display-profiles.json`. Atomic writes with a `.bak` last-known-good copy; corrupt files are never overwritten silently. No telemetry, no automatic update checks (*About & Updates → Check for Updates* reads `https://knybbe.github.io/newborg-labs/apple/newborg-mac-utils/version.json`).
+
+## Licence
+
+MIT. Screenshot model code is reused from MacScreenshot (MIT) — see [NOTICE.md](NOTICE.md). No third-party dependencies.
+
+Copyright © 2026 Kim Nyberg.

@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    # Self-hosted only (kny-mac). No GitHub-hosted runners.
+    runs-on: [self-hosted, macOS, ARM64, kny-mac]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Electricity price guard (fail closed)
+        run: |
+          set -euo pipefail
+          STATUS=$(python3 "$HOME/price-guard/price_guard.py" status) || { echo "Price guard unavailable — not building."; exit 1; }
+          DECISION=$(printf '%s' "$STATUS" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("decision",""))')
+          echo "Price guard decision: $DECISION"
+          if [ "$DECISION" != "ALLOW" ]; then
+            echo "Spot price above 8 c/kWh — deferring. Re-run this workflow when the window ends."
+            exit 1
+          fi
+
+      - name: Unit tests
+        run: swift test
+
+      - name: Build app bundle and DMG
+        run: scripts/build-app.sh --dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NewborgMacUtils-dmg
+          path: build/*.dmg*
+          retention-days: 14

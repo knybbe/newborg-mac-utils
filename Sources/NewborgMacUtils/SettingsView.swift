@@ -1,0 +1,356 @@
+import Carbon.HIToolbox
+import DisplaysModule
+import NewborgCore
+import SnapModule
+import SwiftUI
+
+enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
+    case general, windowMenu, snap, displays, about
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .general: return "General"
+        case .windowMenu: return "Window Menu"
+        case .snap: return "Snap"
+        case .displays: return "Displays"
+        case .about: return "About & Updates"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .general: return "gearshape"
+        case .windowMenu: return "menubar.rectangle"
+        case .snap: return "rectangle.split.3x1"
+        case .displays: return "display.2"
+        case .about: return "info.circle"
+        }
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject var model: AppModel
+    @State var tab: SettingsTab
+
+    init(model: AppModel, initialTab: SettingsTab) {
+        self.model = model
+        _tab = State(initialValue: initialTab)
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(SettingsTab.allCases, selection: $tab) { t in
+                Label(t.title, systemImage: t.symbol).tag(t)
+            }
+            .navigationSplitViewColumnWidth(190)
+        } detail: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(tab.title).font(.system(.title2, design: .rounded).weight(.bold))
+                    switch tab {
+                    case .general: GeneralSettings(model: model)
+                    case .windowMenu: WindowMenuSettings(model: model)
+                    case .snap: SnapSettings(model: model, snap: model.snap)
+                    case .displays: DisplaysSettings(displays: model.displays)
+                    case .about: AboutSettings()
+                    }
+                }
+                .padding(22)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+}
+
+// MARK: General
+
+struct GeneralSettings: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var settings = SettingsStore.shared
+    @ObservedObject var permissions = Permissions.shared
+
+    var body: some View {
+        if let e = settings.loadError {
+            PermissionBanner(text: e, button: "Use These Settings") { settings.repair() }
+        }
+        Card {
+            SectionTitle("Features", symbol: "square.grid.2x2")
+            ForEach(model.modules, id: \.id) { m in
+                Toggle(isOn: model.binding(for: m.id)) {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: m.symbol).frame(width: 22).foregroundStyle(Color.accentColor)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(m.title).font(.body.weight(.semibold))
+                            Text(m.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .toggleStyle(.switch)
+                if m.id != model.modules.last?.id { Divider() }
+            }
+        }
+        Card {
+            SectionTitle("Permissions", symbol: "lock.shield")
+            PermissionRow(title: "Accessibility", detail: "Move and resize windows, read app menus.", granted: permissions.accessibility,
+                          action: { permissions.requestAccessibility() }, open: { permissions.openSettings(.accessibility) })
+            Divider()
+            PermissionRow(title: "Screen Recording", detail: "Only for window screenshots. Nothing is saved or uploaded.", granted: permissions.screenRecording,
+                          action: { permissions.requestScreenRecording() }, open: { permissions.openSettings(.screenRecording) })
+        }
+        Card {
+            SectionTitle("Feedback", symbol: "speaker.wave.2")
+            Toggle("Play sounds after resizing and capturing", isOn: $settings.settings.playSounds)
+        }
+    }
+}
+
+struct PermissionRow: View {
+    let title: String
+    let detail: String
+    let granted: Bool
+    let action: () -> Void
+    let open: () -> Void
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.body.weight(.semibold))
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if granted {
+                StatusBadge("Allowed", color: .green)
+            } else {
+                Button("Allow…", action: action)
+                Button("Open Settings", action: open).buttonStyle(.borderless)
+            }
+        }
+    }
+}
+
+// MARK: Window Menu
+
+struct WindowMenuSettings: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var settings = SettingsStore.shared
+
+    static let choices: [HotKey.Combo] = [
+        .controlOptionM,
+        HotKey.Combo(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey)),
+        HotKey.Combo(keyCode: UInt32(kVK_ANSI_M), modifiers: UInt32(controlKey | optionKey | cmdKey)),
+    ]
+
+    var body: some View {
+        Card {
+            SectionTitle("Menus on the title bar", symbol: "menubar.rectangle")
+            Text("A small button appears next to the traffic lights of the window you’re using. Hover or click it — or press the shortcut — to see the app’s menus right there. Choosing an item works exactly like the real menu bar.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            Picker("Shortcut", selection: $settings.settings.menuHotKey) {
+                ForEach(Self.choices, id: \.label) { Text($0.label).tag($0) }
+            }
+            .frame(maxWidth: 260)
+            if !model.windowMenu.hotKeyAvailable {
+                Text("Another app is already using this shortcut. Pick a different one.").font(.caption).foregroundStyle(.orange)
+            }
+        }
+        Card {
+            SectionTitle("Good to know", symbol: "lightbulb")
+            Text("Some apps draw their own menus and don’t share them with macOS; for those, Newborg says “This app does not expose menus” and leaves the menu bar alone. The Help menu’s search field opens in the regular menu bar.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+extension HotKey.Combo: Hashable {
+    public func hash(into h: inout Hasher) { h.combine(keyCode); h.combine(modifiers) }
+}
+
+// MARK: Snap
+
+struct SnapSettings: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var snap: SnapModule
+    @ObservedObject var settings = SettingsStore.shared
+    @State private var message: String?
+
+    var body: some View {
+        Card {
+            SectionTitle("Snapping", symbol: "hand.draw")
+            Picker("Hold while dragging", selection: $settings.settings.snapModifier) {
+                ForEach(SnapModifier.allCases) { Text($0.label).tag($0) }
+            }
+            .frame(maxWidth: 300)
+            Toggle("Show the size of the target zone", isOn: $settings.settings.showSnapDimensions)
+            Text("Using macOS window tiling or another window manager too? Give each a different key so they don’t both react to the same drag.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        Card {
+            SectionTitle("Layouts", symbol: "rectangle.split.3x1")
+            Text("Zones are saved in exact pixels for each screen model and resolution, so identical monitors at home, the office and the cabin all share one layout. Layouts can only be copied between screens of the same size and scaling — nothing is stretched.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let e = snap.store.loadError { Text(e).font(.caption).foregroundStyle(.orange) }
+            ForEach(snap.displays, id: \.displayId) { d in
+                Divider()
+                HStack(alignment: .top) {
+                    LayoutThumbnail(layout: snap.activeLayout(for: d), display: d).frame(width: 120, height: 70)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(d.name).font(.body.weight(.semibold))
+                        Text(d.key.sizeLabel).font(.caption).foregroundStyle(.secondary)
+                        Text(snap.layoutStatus(for: d)).font(.caption).foregroundStyle(.secondary)
+                        ForEach(snap.incompatibleReasons(from: d), id: \.0.displayId) { other, why in
+                            Text("Can’t copy to \(other.name): \(why)").font(.caption2).foregroundStyle(.tertiary)
+                        }
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing) {
+                        Button("Edit Layout") { snap.editLayout(on: d) }
+                        let targets = snap.copyTargets(from: d)
+                        if !targets.isEmpty {
+                            Menu("Copy to") {
+                                ForEach(targets, id: \.displayId) { t in
+                                    Button(t.name) { message = snap.copyLayout(from: d, to: t) ?? "Copied to \(t.name)." }
+                                }
+                            }
+                            .fixedSize()
+                        }
+                    }
+                }
+            }
+            if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            Divider()
+            HStack {
+                Button("Import…") { snap.importLayouts() }
+                Button("Export All…") { snap.exportAll() }
+                    .disabled(snap.store.library.document.layouts.isEmpty)
+            }
+        }
+    }
+}
+
+// MARK: Displays
+
+struct DisplaysSettings: View {
+    @ObservedObject var displays: DisplaysModule
+    @State private var upper: CGDirectDisplayID?
+    @State private var lower: CGDirectDisplayID?
+    @State private var copied = false
+
+    var body: some View {
+        Card {
+            SectionTitle("Your Duo screens", symbol: "display.2")
+            Text("Connect both Duo screens, press Identify, then tell Newborg which letter is on the upper screen. You only do this once.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            if displays.externals.count < 2 {
+                Text("Newborg sees \(displays.externals.count) external screen\(displays.externals.count == 1 ? "" : "s"). Connect both Duo screens to set them up.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Button("Identify Screens") { displays.identifyScreens() }.disabled(displays.externals.isEmpty)
+                Spacer()
+            }
+            Picker("Upper screen", selection: $upper) {
+                Text("Choose…").tag(CGDirectDisplayID?.none)
+                ForEach(displays.externals, id: \.displayId) { e in Text("\(displays.identifyLabel(for: e)) · \(e.name)").tag(Optional(e.displayId)) }
+            }
+            Picker("Lower screen", selection: $lower) {
+                Text("Choose…").tag(CGDirectDisplayID?.none)
+                ForEach(displays.externals, id: \.displayId) { e in Text("\(displays.identifyLabel(for: e)) · \(e.name)").tag(Optional(e.displayId)) }
+            }
+            HStack {
+                Button("Save Duo Screens") {
+                    if let u = displays.externals.first(where: { $0.displayId == upper }), let l = displays.externals.first(where: { $0.displayId == lower }) {
+                        displays.enroll(upper: u, lower: l)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(upper == nil || lower == nil || upper == lower)
+                if displays.profiles.enrollment != nil {
+                    Button("Forget") { displays.forgetEnrollment() }
+                }
+            }
+            if let s = displays.status { Text(s).font(.caption).foregroundStyle(.secondary) }
+        }
+        Card {
+            SectionTitle("Automatic restore", symbol: "arrow.triangle.2.circlepath")
+            Toggle("Restore my last arrangement when the Duo connects", isOn: $displays.profiles.autoRestore)
+            Text("Newborg can’t see which side of the Duo a cable is in or how the screens stand on the desk. It remembers the arrangement you last kept for each set of screens, and asks when it isn’t sure.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        Card {
+            SectionTitle("Top Strip", symbol: "rectangle.tophalf.inset.filled")
+            HStack {
+                Text("Horizontal offset")
+                Slider(value: Binding(get: { Double(displays.profiles.topStripOffset) },
+                                      set: { displays.profiles.topStripOffset = Int($0.rounded()) }), in: -600...600, step: 10)
+                Text(verbatim: "\(displays.profiles.topStripOffset) pt").monospacedDigit().frame(width: 60, alignment: .trailing)
+            }
+            Text("Top Strip uses only the upper screen. macOS has no public way for apps to switch one screen off, so switch off or unplug the lower screen yourself.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        Card {
+            SectionTitle("Troubleshooting", symbol: "stethoscope")
+            HStack {
+                Button(copied ? "Copied" : "Copy Display Diagnostics") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(displays.diagnostics(), forType: .string)
+                    copied = true
+                }
+                Button("Open Displays Settings") { Permissions.shared.openSettings(.displays) }.buttonStyle(.borderless)
+            }
+            Text("Diagnostics stay on your Mac and leave out serial numbers.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: About
+
+struct AboutSettings: View {
+    @State private var checking = false
+    @State private var result: UpdateCheckResult?
+
+    var body: some View {
+        Card {
+            HStack(spacing: 14) {
+                AppGlyph(size: 56)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Newborg Mac Utils").font(.system(.title3, design: .rounded).weight(.bold))
+                    Text("Version \(Updater.currentVersion)").foregroundStyle(.secondary)
+                    Text("MIT licence · by Kim Nyberg").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        Card {
+            SectionTitle("Updates", symbol: "arrow.down.circle")
+            Text("Newborg only checks when you ask. Updates come from Newborg Labs as a signed disk image you open yourself.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(checking ? "Checking…" : "Check for Updates") {
+                    checking = true
+                    Task {
+                        let r = await Updater.check()
+                        await MainActor.run { result = r; checking = false }
+                    }
+                }
+                .disabled(checking)
+            }
+            if let result { UpdateResultView(result: result) }
+        }
+    }
+}
+
+struct UpdateResultView: View {
+    let result: UpdateCheckResult
+    var body: some View {
+        switch result {
+        case .upToDate(let v): Label("You’re up to date (\(v)).", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        case .failed(let m): Label(m, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        case .needsNewerMacOS(let m): Label("Version \(m.version) needs macOS \(m.minimumMacOS) or later.", systemImage: "info.circle")
+        case .available(let m):
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Version \(m.version) is available").font(.headline)
+                Text(m.releaseNotes).font(.callout).foregroundStyle(.secondary)
+                Button("Download") { NSWorkspace.shared.open(m.dmgURL) }.buttonStyle(.borderedProminent)
+                Text("SHA-256 \(m.sha256)").font(.caption2.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
+            }
+        }
+    }
+}

@@ -1,0 +1,34 @@
+# v0.1 manual checklist (needs Kim's Mac, permissions and hardware)
+
+Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a signed DMG). Grant Accessibility (and Screen Recording for captures) when asked.
+
+## Screenshot
+- [ ] Focus a Finder/Safari window, open the menu bar popover: the card shows that app, title and size in points.
+- [ ] 16:9 with "keep width" and "keep height"; a 40:9 that overflows the screen scales down and moves left/up.
+- [ ] Exact 1920 × 1080; custom size Apply.
+- [ ] Copy Window Screenshot: paste into Preview → no shadow, pixel size matches the message.
+- [ ] Without Screen Recording: friendly message + Settings opens; nothing put on the clipboard.
+
+## Window Menu
+- [ ] Pill appears right of the traffic lights of the focused window; follows moves/resizes (hides while moving).
+- [ ] Hover expands, leaving collapses after a short grace; click pins; ⌃⌥M toggles.
+- [ ] Clicking File/Edit/View opens the native menu with shortcuts, checkmarks, disabled items and submenus; choosing an item runs it.
+- [ ] Help → "Search Help…" opens the app's real Help menu.
+- [ ] App switch, full-screen window, sleep and Space change hide the strip; no focus is stolen.
+- [ ] An app without AX menus shows "This app does not expose menus".
+
+## Snap
+- [ ] Create Layout on each screen; templates; split/merge; equal widths/heights (incl. remainder ≤ 1 px); delete; undo/redo; numeric X/Y/W/H; arrow nudge; Esc asks before discarding.
+- [ ] Edge drag snaps to other zones and to window edges underneath; ⌥ bypasses.
+- [ ] Shift-drag a window: zones appear on the pointer's screen; boundary selects both, junction selects four; release Shift hides; press again restores; drop fills exactly; app minimum size shows a message.
+- [ ] Text selection, scrollbars and window resizing do not trigger snapping.
+- [ ] Copy to: only same-size/same-scaling screens listed; others show why.
+- [ ] Two identical 42" 4K monitors share one layout.
+
+## Displays (Zenbook Duo — never run unattended)
+- [ ] Settings › Displays: Identify shows A/B on each Duo screen; save Upper/Lower.
+- [ ] Left / Right / Tent / Top Strip each apply, show Keep/Go Back with a 15 s countdown, and revert on timeout.
+- [ ] Tent: lower mirrors upper, MacBook stays independent; leaving Tent unmirrors.
+- [ ] Top Strip: upper centred above the MacBook; instruction to switch off/unplug the lower screen.
+- [ ] Automatic restore: unplug/replug restores the kept arrangement once (no fighting manual System Settings changes); Undo works.
+- [ ] Copy Display Diagnostics with the Duo connected via each port/cable; compare framebuffer paths across replug/sleep/reboot (port-fingerprint study).

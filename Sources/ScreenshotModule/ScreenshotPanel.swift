@@ -81,7 +81,7 @@ public struct ScreenshotPanel: View {
                 }
                 Spacer()
                 if let f = module.target?.frame {
-                    Text("\(Int(f.width)) × \(Int(f.height)) pt")
+                    Text(verbatim: "\(Int(f.width)) × \(Int(f.height)) pt")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }

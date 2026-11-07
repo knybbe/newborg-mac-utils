@@ -110,6 +110,28 @@ public final class SnapModule: ObservableObject, AppModule {
         }
     }
 
+    /// Offscreen design-review rendering of the editor and drag preview (no windows, no events).
+    public static func previewViews(for d: DisplayInfo) -> (editor: NSView, overlay: NSView) {
+        var l = LayoutTemplate.threeColumns.makeLayout(name: "Three columns", key: d.key, usable: d.geometry.usablePixelRect)
+        l = (try? LayoutEditor(minSize: 64).split(l.zones[2].id, vertically: false, in: l)) ?? l
+        let model = EditorModel(display: d, saved: l)
+        model.selection = [l.zones[0].id, l.zones[1].id]
+        let canvas = EditorCanvasView(model: model)
+        let size = d.geometry.logicalFrame.size
+        canvas.frame = NSRect(origin: .zero, size: size)
+        let toolbar = NSHostingView(rootView: EditorToolbar(model: model, onCancel: {}, onSave: {}))
+        toolbar.frame.size = toolbar.fittingSize
+        toolbar.frame.origin = CGPoint(x: (size.width - toolbar.frame.width) / 2, y: 40)
+        canvas.addSubview(toolbar)
+        let overlay = ZonePreviewView(frame: NSRect(origin: .zero, size: size))
+        overlay.display = d
+        overlay.zones = l.zones
+        var sel = ZoneSelector(band: d.geometry.pixels(forPoints: 12), hysteresis: 6)
+        let boundary = CGPoint(x: d.geometry.globalRect(for: l.zones[0].rect).maxX - 2, y: d.geometry.logicalFrame.midY)
+        overlay.selection = sel.select(at: d.geometry.pixelPoint(for: boundary), in: l.zones)
+        return (canvas, overlay)
+    }
+
     public func exportAll() { store.exportLayouts(store.library.document.layouts.map(\.id)) }
     public func importLayouts() { store.importLayouts() }
 }
