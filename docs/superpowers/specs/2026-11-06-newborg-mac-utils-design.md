@@ -2,7 +2,15 @@
 
 Date: 2026-11-06 · Owner: Kim Nyberg <kny@iki.fi>
 
-Status: product design approved by Kim; written specification ready for his review. This commit is documentation only. It does not authorize app implementation, installation, display changes, releases, or site publication before that review.
+Status: **approved by Kim on 2026-11-07** ("Rewrite macwinmenu from scratch as mit. Host as you planned. Go build"). Implementation is authorized. Installation on Kim's Mac, permission grants, display changes on real hardware, public releases and Labs site publication still require Kim's explicit go-ahead at the time.
+
+## 0. Resolved decisions (2026-11-07)
+
+1. **Window Menu is a clean-room MIT rewrite.** The title-bar menu module (MacWinMenu functionality) is written from scratch under MIT. No source code, file structure or text from `MacWinMenu` is copied, translated or paraphrased into this repository. Only its README and observable behaviour (feature list, ⌃⌥M default, title-bar placement next to the traffic lights, AXMenuBar read + AXPress dispatch) are used as a requirements reference. The relicensing gate in §2 and §15.4 is therefore closed: there is nothing to relicense.
+2. **MacScreenshot code may be reused.** `knybbe/MacScreenshot` is Kim's own MIT project; reused files keep its MIT notice (see `NOTICE.md`).
+3. **Hosting as planned.** The signed DMG, its SHA-256 and the update manifest are published on the public Newborg Labs GitHub Pages site (`knybbe/newborg-labs`, private repository with public Pages) under `apple/newborg-mac-utils/`. Building that site is a separate later task (§13); v0.1 only fixes the manifest URL `https://knybbe.github.io/newborg-labs/apple/newborg-mac-utils/version.json`.
+4. **Module naming.** The `TitleBarMenus` boundary in §3 is implemented as the `WindowMenu` module ("Window Menu" in the UI).
+
 
 ## 1. Product and scope
 
@@ -22,6 +30,8 @@ The following source snapshots were inspected remotely on 2026-11-06; these are 
 
 ### Existing code to preserve and extract
 
+Only the MacScreenshot rows below describe code that is reused. The MacWinMenu rows are a **behaviour inventory only** for the clean-room rewrite (§0.1); no MacWinMenu code is imported.
+
 | Existing location / observed behavior | New ownership |
 | --- | --- |
 | MacScreenshot `App/MacScreenshotApp.swift`, `App/AppState.swift`, menu and settings views | App composition root and Screenshot view model; only one app entry point survives. |
@@ -38,7 +48,7 @@ The following source snapshots were inspected remotely on 2026-11-06; these are 
 
 MacScreenshot is a Swift 5.9 package targeting macOS 13 with no package dependencies. Its existing tests cover aspect ratios, frame adjustment and update-version handling; migrate them before refactoring. MacWinMenu is currently built with `swiftc` and AppKit/SwiftUI/ApplicationServices, so its entry point and delegate must not be copied as a second executable.
 
-MacScreenshot's MIT copyright notice must be preserved when code is copied. No LICENSE file was present in the inspected MacWinMenu tree. Kim describes it as his own work, but access through a work account is not proof of redistribution rights: confirm authority to relicense it under MIT before importing its code into a distributable app. This is a release/import gate, not an assumption that all work-account code is MIT.
+MacScreenshot's MIT copyright notice must be preserved when code is copied. No LICENSE file was present in the inspected MacWinMenu tree; **resolved 2026-11-07:** its functionality is rewritten from scratch under MIT (§0.1) and none of its code is imported, so no relicensing authority is needed.
 
 ## 3. Architecture and module contracts
 
@@ -269,8 +279,8 @@ These are evidence gates with fixed safe behavior, not unspecified product requi
 1. **Host connector identity:** does Kim's exact Mac/cabling/dock expose a repeatable public registry fingerprint across unplug/wake/reboot? Until proven, port identity is unknown and ambiguous combinations use the picker. The side of the Duo connection is not detectable.
 2. **Endpoint identity/count:** do the Duo's upper/lower screens expose distinct stable UUIDs/serials and does each cable map to a screen? Enroll visually; never equate display count with cable count, and require a picker if identities collide.
 3. **True disable:** no general documented public API is established. V1 uses physical/display-control disconnection for top strip and never claims a mirrored/blackened endpoint is off.
-4. **Source rights:** MacWinMenu has no repository licence in the inspected tree. Confirm Kim can relicense it before code import/distribution; preserve MacScreenshot's MIT notice.
-5. **Signing and Pages eligibility:** verify working Developer ID/notarization and eligible private-repo public Pages before delivery. No bypass, embedded GitHub credentials or accidental source publication.
+4. **Source rights — resolved 2026-11-07:** Window Menu is a clean-room MIT rewrite; no MacWinMenu code is imported. MacScreenshot's MIT notice is preserved in `NOTICE.md`.
+5. **Hosting — resolved 2026-11-07:** DMG/checksum/manifest are mirrored to public `knybbe/newborg-labs` Pages as planned in §12. Still open: verify working Developer ID/notarization and private-repo Pages eligibility before the first public release. No bypass, embedded GitHub credentials or accidental source publication.
 
 No new requirements answer is needed to review the spec: the fallback paths above are explicit. Hardware-dependent evidence is collected only during the later feasibility milestone.
 
