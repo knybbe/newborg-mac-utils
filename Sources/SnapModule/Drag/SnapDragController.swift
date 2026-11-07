@@ -1,0 +1,160 @@
+import AppKit
+import NewborgCore
+
+/// Modifier-drag snapping. Listens (never consumes) to pointer events, confirms that a window is
+/// really being moved by watching its AX origin, previews the zone union under the pointer and
+/// commits exactly that rectangle on mouse-up while the modifier is still held.
+final class SnapDragController {
+    private let store: LayoutStore
+    private let settings: SettingsStore
+    private var token: UUID?
+    private let axQueue = DispatchQueue(label: "fi.iki.kny.NewborgMacUtils.snap-ax", qos: .userInteractive)
+
+    // Session state (main thread).
+    private var generation = 0
+    private var window: AXWindow?
+    private var startFrame: CGRect?
+    private var confirmed = false
+    private var readInFlight = false
+    private var lastRead = Date.distantPast
+    private var overlay: SnapOverlayWindow?
+    private var overlayDisplayId: CGDirectDisplayID?
+    private var display: DisplayInfo?
+    private var layout: ZoneLayout?
+    private var selector = ZoneSelector(band: 24, hysteresis: 6)
+    private var selection: ZoneSelection?
+    private let toast = SnapToast()
+
+    init(store: LayoutStore, settings: SettingsStore) {
+        self.store = store
+        self.settings = settings
+    }
+
+    var isActive: Bool { token != nil }
+
+    func start() {
+        guard token == nil else { return }
+        token = PointerMonitor.shared.subscribe { [weak self] in self?.handle($0) }
+    }
+
+    func stop() {
+        PointerMonitor.shared.unsubscribe(token)
+        token = nil
+        cancel()
+    }
+
+    func cancel() {
+        generation += 1
+        window = nil; startFrame = nil; confirmed = false; selection = nil
+        selector.reset()
+        hideOverlay()
+    }
+
+    private var modifier: NSEvent.ModifierFlags { settings.settings.snapModifier.flag }
+
+    private func handle(_ e: PointerMonitor.Event) {
+        switch e.kind {
+        case .down: begin(at: e.location)
+        case .dragged: dragged(to: e.location, modifiers: e.modifiers)
+        case .flags: modifiersChanged(e.modifiers, at: e.location)
+        case .up: finish(at: e.location, modifiers: e.modifiers)
+        case .escape: cancel()
+        }
+    }
+
+    private func begin(at p: CGPoint) {
+        cancel()
+        guard AXIsProcessTrusted() else { return }
+        let gen = generation
+        axQueue.async { [weak self] in
+            guard let w = AXWindow.at(p), w.isSnappable, let f = w.frame else { return }
+            DispatchQueue.main.async {
+                guard let self, self.generation == gen else { return }
+                self.window = w
+                self.startFrame = f
+            }
+        }
+    }
+
+    private func dragged(to p: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        guard let w = window, let start = startFrame else { return }
+        if !confirmed {
+            // Confirm a move (origin changes, size does not), at most ~30 AX reads per second.
+            guard !readInFlight, Date().timeIntervalSince(lastRead) > 0.033 else { return }
+            readInFlight = true
+            lastRead = Date()
+            let gen = generation
+            axQueue.async { [weak self] in
+                let f = w.frame
+                DispatchQueue.main.async {
+                    guard let self, self.generation == gen else { return }
+                    self.readInFlight = false
+                    guard let f else { self.cancel(); return }
+                    if f.size != start.size { self.window = nil; return } // a resize, not a move
+                    if f.origin != start.origin {
+                        self.confirmed = true
+                        self.update(at: p, modifiers: modifiers)
+                    }
+                }
+            }
+            return
+        }
+        update(at: p, modifiers: modifiers)
+    }
+
+    private func modifiersChanged(_ m: NSEvent.ModifierFlags, at p: CGPoint) {
+        guard confirmed else { return }
+        update(at: p, modifiers: m)
+    }
+
+    private func update(at p: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        guard modifiers.contains(modifier) else { selection = nil; selector.reset(); hideOverlay(); return }
+        guard let d = DisplayInventory.display(containing: p) else { hideOverlay(); return }
+        if d.displayId != overlayDisplayId {
+            hideOverlay()
+            display = d
+            layout = store.activeLayout(for: d).flatMap { $0.fits(in: d.geometry.usablePixelRect) ? $0 : nil }
+            selector.reset()
+            guard let layout else { return }
+            let o = SnapOverlayWindow(display: d)
+            o.zoneView.zones = layout.zones
+            o.zoneView.showDimensions = settings.settings.showSnapDimensions
+            o.orderFrontRegardless()
+            overlay = o
+            overlayDisplayId = d.displayId
+        }
+        guard let layout, let d = display else { return }
+        selector.band = d.geometry.pixels(forPoints: 12)
+        selector.hysteresis = d.geometry.pixels(forPoints: 3)
+        selection = selector.select(at: d.geometry.pixelPoint(for: p), in: layout.zones)
+        overlay?.zoneView.selection = selection
+    }
+
+    private func hideOverlay() {
+        overlay?.orderOut(nil)
+        overlay = nil
+        overlayDisplayId = nil
+        layout = nil
+        display = nil
+    }
+
+    private func finish(at p: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        defer { cancel() }
+        guard confirmed, modifiers.contains(modifier), let w = window, let sel = selection, let d = display else { return }
+        let target = d.geometry.globalRect(for: sel.rect)
+        // Let the window server finish the drag, then apply once and read back.
+        axQueue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            guard w.isAlive else { return }
+            let got = w.setFrame(target)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let got, abs(got.width - target.width) > 1 || abs(got.height - target.height) > 1 {
+                    let px = d.geometry.pixelRect(for: got)
+                    self.toast.show("This app limits its size to \(px.width) × \(px.height) px", near: p)
+                } else if got == nil {
+                    self.toast.show("This window can’t be moved", near: p)
+                }
+            }
+        }
+    }
+}
