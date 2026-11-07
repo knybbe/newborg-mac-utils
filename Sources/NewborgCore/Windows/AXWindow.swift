@@ -1,0 +1,147 @@
+import AppKit
+import ApplicationServices
+
+/// Thin wrapper over one AX window element. Handles are ephemeral: never persist them, and
+/// revalidate (`isAlive`) right before acting on one.
+public final class AXWindow: Equatable {
+    public let element: AXUIElement
+    public let pid: pid_t
+    /// Finite AX messaging timeout so a hung app cannot freeze Newborg.
+    public static let messagingTimeout: Float = 0.3
+
+    public init(element: AXUIElement, pid: pid_t) {
+        self.element = element
+        self.pid = pid
+        AXUIElementSetMessagingTimeout(element, Self.messagingTimeout)
+    }
+
+    public static func == (l: AXWindow, r: AXWindow) -> Bool { CFEqual(l.element, r.element) }
+
+    // MARK: Lookup
+
+    public static func application(_ pid: pid_t) -> AXUIElement {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, messagingTimeout)
+        return app
+    }
+
+    /// The focused (or main) window of an app. No "first window" fallback: ambiguity must not pick another window.
+    public static func focused(pid: pid_t) -> AXWindow? {
+        let app = application(pid)
+        for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
+            if let w: AXUIElement = copy(app, attr) { return AXWindow(element: w, pid: pid) }
+        }
+        return nil
+    }
+
+    /// The window under a global (top-left) point.
+    public static func at(_ point: CGPoint) -> AXWindow? {
+        let system = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(system, messagingTimeout)
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success, var el = hit else { return nil }
+        var pid: pid_t = 0
+        AXUIElementGetPid(el, &pid)
+        if pid == getpid() { return nil }
+        for _ in 0..<12 {
+            if (copy(el, kAXRoleAttribute) as String?) == (kAXWindowRole as String) { return AXWindow(element: el, pid: pid) }
+            if let w: AXUIElement = copy(el, kAXWindowAttribute) { return AXWindow(element: w, pid: pid) }
+            guard let parent: AXUIElement = copy(el, kAXParentAttribute) else { return nil }
+            el = parent
+        }
+        return nil
+    }
+
+    static func copy<T>(_ el: AXUIElement, _ attr: String) -> T? {
+        var v: AnyObject?
+        guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success, let v else { return nil }
+        if T.self == AXUIElement.self {
+            guard CFGetTypeID(v) == AXUIElementGetTypeID() else { return nil }
+        }
+        return v as? T
+    }
+
+    // MARK: Attributes
+
+    public var role: String? { Self.copy(element, kAXRoleAttribute) }
+    public var subrole: String? { Self.copy(element, kAXSubroleAttribute) }
+    public var title: String { Self.copy(element, kAXTitleAttribute) ?? "" }
+    public var isMinimized: Bool { (Self.copy(element, kAXMinimizedAttribute) as Bool?) ?? false }
+    public var isFullScreen: Bool { (Self.copy(element, "AXFullScreen") as Bool?) ?? false }
+    public var isAlive: Bool { role != nil }
+
+    /// Standard, movable app windows only (no sheets, dialogs, panels or system surfaces).
+    public var isSnappable: Bool {
+        guard role == (kAXWindowRole as String), subrole == (kAXStandardWindowSubrole as String),
+              !isFullScreen, !isMinimized else { return false }
+        var settable: DarwinBoolean = false
+        return AXUIElementIsAttributeSettable(element, kAXPositionAttribute as CFString, &settable) == .success && settable.boolValue
+    }
+
+    public var position: CGPoint? {
+        guard let v: AXValue = Self.copyAXValue(element, kAXPositionAttribute) else { return nil }
+        var p = CGPoint.zero
+        return AXValueGetValue(v, .cgPoint, &p) ? p : nil
+    }
+
+    public var size: CGSize? {
+        guard let v: AXValue = Self.copyAXValue(element, kAXSizeAttribute) else { return nil }
+        var s = CGSize.zero
+        return AXValueGetValue(v, .cgSize, &s) ? s : nil
+    }
+
+    /// Global logical frame, top-left origin.
+    public var frame: CGRect? {
+        guard let p = position, let s = size else { return nil }
+        return CGRect(origin: p, size: s)
+    }
+
+    static func copyAXValue(_ el: AXUIElement, _ attr: String) -> AXValue? {
+        var v: AnyObject?
+        guard AXUIElementCopyAttributeValue(el, attr as CFString, &v) == .success, let v,
+              CFGetTypeID(v) == AXValueGetTypeID() else { return nil }
+        return (v as! AXValue)
+    }
+
+    /// Frame of the zoom (green) traffic-light button, used to place the title-bar strip.
+    public var zoomButtonFrame: CGRect? {
+        for attr in [kAXZoomButtonAttribute, kAXFullScreenButtonAttribute, kAXMinimizeButtonAttribute, kAXCloseButtonAttribute] {
+            if let b: AXUIElement = Self.copy(element, attr) {
+                AXUIElementSetMessagingTimeout(b, Self.messagingTimeout)
+                let w = AXWindow(element: b, pid: pid)
+                if let f = w.frame, f.width > 0 { return f }
+            }
+        }
+        return nil
+    }
+
+    // MARK: Mutation
+
+    /// Applies origin and size once (position, size, position), then reads back the real result.
+    /// Returns the frame the app actually accepted, or nil if the window rejected the change.
+    @discardableResult
+    public func setFrame(_ r: CGRect) -> CGRect? {
+        var origin = r.origin, size = r.size
+        guard let pos = AXValueCreate(.cgPoint, &origin), let sz = AXValueCreate(.cgSize, &size) else { return nil }
+        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pos)
+        let sizeResult = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sz)
+        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pos)
+        guard sizeResult == .success || sizeResult == .attributeUnsupported else { return frame }
+        return frame
+    }
+
+    /// CG window number for capture, matched by owner pid and exact bounds. nil when ambiguous.
+    public var cgWindowID: CGWindowID? {
+        guard let f = frame else { return nil }
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        let matches = list.filter { info in
+            guard (info[kCGWindowOwnerPID as String] as? pid_t) == pid,
+                  (info[kCGWindowLayer as String] as? Int) == 0,
+                  let b = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: b) else { return false }
+            return abs(rect.minX - f.minX) < 1 && abs(rect.minY - f.minY) < 1 && abs(rect.width - f.width) < 1 && abs(rect.height - f.height) < 1
+        }
+        guard matches.count == 1 else { return nil }
+        return matches[0][kCGWindowNumber as String] as? CGWindowID
+    }
+}
