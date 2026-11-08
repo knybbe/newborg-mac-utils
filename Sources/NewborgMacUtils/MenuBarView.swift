@@ -1,3 +1,4 @@
+import AppKit
 import DisplaysModule
 import NewborgCore
 import ScreenshotModule
@@ -31,25 +32,33 @@ struct MenuBarView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            ScrollView {
-                Group {
-                    if !model.settings.settings.isEnabled(tab.moduleId) {
-                        DisabledCard(title: tab.title) { model.setEnabled(tab.moduleId, true) }
-                    } else {
-                        switch tab {
-                        case .screenshot: ScreenshotPanel(module: model.screenshot)
-                        case .snap: SnapPanel(snap: model.snap, openSettings: { openSettings(.snap) })
-                        case .displays: DisplaysPanel(displays: model.displays, openSettings: { openSettings(.displays) })
-                        }
-                    }
-                }
-                .padding(.bottom, 4)
+            ViewThatFits(in: .vertical) {
+                panel
+                ScrollView { panel }
             }
-            .frame(maxHeight: 470)
+            .frame(maxHeight: PopoverSizing.maxPanelHeight(screenVisibleHeight: NSScreen.main?.visibleFrame.height))
             footer
         }
         .padding(14)
         .frame(width: 380)
+    }
+
+    /// Sized to its content; ViewThatFits only falls back to a ScrollView when the panel is taller
+    /// than the screen allows (see PopoverSizing).
+    private var panel: some View {
+        Group {
+            if !model.settings.settings.isEnabled(tab.moduleId) {
+                DisabledCard(title: tab.title) { model.setEnabled(tab.moduleId, true) }
+            } else {
+                switch tab {
+                case .screenshot: ScreenshotPanel(module: model.screenshot)
+                case .snap: SnapPanel(snap: model.snap, openSettings: { openSettings(.snap) })
+                case .displays: DisplaysPanel(displays: model.displays, openSettings: { openSettings(.displays) })
+                }
+            }
+        }
+        .padding(.bottom, 4)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var header: some View {

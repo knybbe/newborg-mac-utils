@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             model: model,
             openSettings: { [weak self] tab in self?.showSettings(tab: tab) },
             quit: { NSApp.terminate(nil) }))
+        if #available(macOS 13.0, *) { (popover.contentViewController as? NSHostingController<MenuBarView>)?.sizingOptions = [.preferredContentSize] }
         model.applyEnablement()
         if !model.settings.settings.onboardingCompleted { showOnboarding() }
     }
