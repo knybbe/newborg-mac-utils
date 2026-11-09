@@ -16,6 +16,7 @@ enum PopoverTab: String, CaseIterable, Identifiable {
 struct MenuBarView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var permissions = Permissions.shared
+    @ObservedObject private var settings = SettingsStore.shared
     let openSettings: (SettingsTab) -> Void
     let quit: () -> Void
     @AppStorage("popoverTab") private var tab: PopoverTab = .screenshot
@@ -25,13 +26,17 @@ struct MenuBarView: View {
             header
             if !permissions.accessibility {
                 PermissionBanner(
-                    text: "Accessibility is off. Newborg needs it to move windows and read app menus.",
-                    detail: "If you already enabled it, remove any old “Newborg Mac Utils” rows in System Settings → Privacy & Security → Accessibility (or use Clear Stale Grant below), then allow this build once.",
-                    button: "Open Accessibility Settings",
+                    text: "Accessibility required.",
+                    button: "Open Settings",
                     secondary: "Clear Stale Grant",
                     action: { permissions.openAccessibilitySettings() },
                     secondaryAction: { permissions.clearStaleAccessibilityGrant() })
             }
+            Toggle(isOn: model.binding(for: "windowMenu")) {
+                Label("Window Menu", systemImage: "menubar.rectangle")
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
             Picker("", selection: $tab) {
                 ForEach(PopoverTab.allCases) { t in Label(t.title, systemImage: t.symbol).tag(t) }
             }
@@ -69,11 +74,7 @@ struct MenuBarView: View {
     private var header: some View {
         HStack(spacing: 10) {
             AppGlyph(size: 28)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Newborg Mac Utils").font(.system(.headline, design: .rounded))
-                Text(model.windowMenu.isRunning ? "Window Menu: \(model.settings.settings.menuHotKey.label)" : "Window Menu is off")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
+            Text("Newborg Mac Utils").font(.system(.headline, design: .rounded))
             Spacer()
             Button { openSettings(.general) } label: { Image(systemName: "gearshape").font(.system(size: 15)) }
                 .buttonStyle(.borderless)
@@ -150,9 +151,8 @@ struct DisabledCard: View {
     let enable: () -> Void
     var body: some View {
         Card {
-            Text("\(title) is turned off").font(.headline)
-            Text("Turn it on to use it from here. Your saved settings are kept.").font(.callout).foregroundStyle(.secondary)
-            Button("Turn On \(title)", action: enable).buttonStyle(.borderedProminent)
+            Text("\(title) is off").font(.headline)
+            Button("Turn On", action: enable).buttonStyle(.borderedProminent)
         }
     }
 }

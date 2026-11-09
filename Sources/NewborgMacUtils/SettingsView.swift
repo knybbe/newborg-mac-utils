@@ -90,7 +90,7 @@ struct GeneralSettings: View {
         }
         Card {
             SectionTitle("Permissions", symbol: "lock.shield")
-            PermissionRow(title: "Accessibility", detail: "Move and resize windows, read app menus. If a leftover row from an older build blocks this one, clear the stale grant and allow again.", granted: permissions.accessibility,
+            PermissionRow(title: "Accessibility", detail: "Move windows and read menus.", granted: permissions.accessibility,
                           action: { permissions.requestAccessibility() }, open: { permissions.openAccessibilitySettings() },
                           clearStale: { permissions.clearStaleAccessibilityGrant() })
             Divider()
@@ -150,21 +150,15 @@ struct WindowMenuSettings: View {
 
     var body: some View {
         Card {
-            SectionTitle("Menus on the title bar", symbol: "menubar.rectangle")
-            Text("A small button appears next to the traffic lights of the window you’re using. Hover or click it — or press the shortcut — to see the app’s menus right there. Choosing an item works exactly like the real menu bar.")
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            SectionTitle("Window Menu", symbol: "menubar.rectangle")
+            Toggle("Enabled", isOn: model.binding(for: "windowMenu"))
             Picker("Shortcut", selection: $settings.settings.menuHotKey) {
                 ForEach(Self.choices, id: \.label) { Text($0.label).tag($0) }
             }
             .frame(maxWidth: 260)
             if !model.windowMenu.hotKeyAvailable {
-                Text("Another app is already using this shortcut. Pick a different one.").font(.caption).foregroundStyle(.orange)
+                Text("Shortcut in use — pick another.").font(.caption).foregroundStyle(.orange)
             }
-        }
-        Card {
-            SectionTitle("Good to know", symbol: "lightbulb")
-            Text("Some apps draw their own menus and don’t share them with macOS; for those, Newborg says “This app does not expose menus” and leaves the menu bar alone. The Help menu’s search field opens in the regular menu bar.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }
@@ -189,13 +183,11 @@ struct SnapSettings: View {
             }
             .frame(maxWidth: 300)
             Toggle("Show the size of the target zone", isOn: $settings.settings.showSnapDimensions)
-            Text("Using macOS window tiling or another window manager too? Give each a different key so they don’t both react to the same drag.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+
         }
         Card {
             SectionTitle("Layouts", symbol: "rectangle.split.3x1")
-            Text("Zones are saved in exact pixels for each screen model and resolution, so identical monitors at home, the office and the cabin all share one layout. Layouts can only be copied between screens of the same size and scaling — nothing is stretched.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+
             if let e = snap.store.loadError { Text(e).font(.caption).foregroundStyle(.orange) }
             ForEach(snap.displays, id: \.displayId) { d in
                 Divider()
@@ -329,8 +321,6 @@ struct AboutSettings: View {
         }
         Card {
             SectionTitle("Updates", symbol: "arrow.down.circle")
-            Text("Newborg only checks when you ask. Updates come from Newborg Labs as a signed disk image you open yourself.")
-                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button(checking ? "Checking…" : "Check for Updates") {
                     checking = true
@@ -348,17 +338,52 @@ struct AboutSettings: View {
 
 struct UpdateResultView: View {
     let result: UpdateCheckResult
+    @State private var busy = false
+    @State private var status: String?
     var body: some View {
         switch result {
-        case .upToDate(let v): Label("You’re up to date (\(v)).", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        case .upToDate(let v): Label("Up to date (\(v)).", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         case .failed(let m): Label(m, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-        case .needsNewerMacOS(let m): Label("Version \(m.version) needs macOS \(m.minimumMacOS) or later.", systemImage: "info.circle")
+        case .needsNewerMacOS(let m): Label("Needs macOS \(m.minimumMacOS)+.", systemImage: "info.circle")
         case .available(let m):
             VStack(alignment: .leading, spacing: 6) {
-                Text("Version \(m.version) is available").font(.headline)
-                Text(m.releaseNotes).font(.callout).foregroundStyle(.secondary)
-                Button("Download") { NSWorkspace.shared.open(m.dmgURL) }.buttonStyle(.borderedProminent)
-                Text("SHA-256 \(m.sha256)").font(.caption2.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
+                Text("\(m.version) available").font(.headline)
+                Text(m.releaseNotes).font(.caption).foregroundStyle(.secondary).lineLimit(4)
+                HStack {
+                    Button(busy ? "Preparing…" : "Download") {
+                        busy = true; status = nil
+                        Task {
+                            do {
+                                let dmg = try await UpdateArtifact.downloadAndPrepare(manifest: m)
+                                let app = try UpdateArtifact.stageApp(fromDMG: dmg)
+                                await MainActor.run {
+                                    status = "Ready — drag to Applications."
+                                    busy = false
+                                    NSWorkspace.shared.activateFileViewerSelecting([app])
+                                }
+                            } catch {
+                                await MainActor.run {
+                                    status = (error as? UpdateArtifact.Error).map {
+                                        switch $0 {
+                                        case .checksumMismatch: return "Checksum mismatch — download discarded."
+                                        case .clearQuarantineFailed: return "Couldn’t clear quarantine."
+                                        case .downloadFailed(let s): return s
+                                        case .notAFile: return "Missing file."
+                                        }
+                                    } ?? error.localizedDescription
+                                    busy = false
+                                }
+                            }
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(busy)
+                    Button("Browser") { NSWorkspace.shared.open(m.dmgURL) }.buttonStyle(.borderless)
+                        .help("Browser downloads keep quarantine; use: xattr -d com.apple.quarantine ~/Downloads/NewborgMacUtils-*.dmg")
+                }
+                if let status { Text(status).font(.caption).foregroundStyle(.secondary) }
+                Text("Browser downloads: xattr -d com.apple.quarantine ~/Downloads/NewborgMacUtils-*.dmg")
+                    .font(.caption2).foregroundStyle(.tertiary)
             }
         }
     }

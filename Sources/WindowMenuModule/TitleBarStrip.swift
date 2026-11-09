@@ -119,7 +119,7 @@ final class TitleBarStripController: NSObject {
     private func rebuild() {
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         if !expanded {
-            let b = stripButton(title: nil, symbol: "line.3.horizontal", tag: -1)
+            let b = stripButton(title: nil, symbol: "menubar.rectangle", tag: -1)
             b.toolTip = "Show menus (\(SettingsStore.shared.settings.menuHotKey.label))"
             b.setAccessibilityLabel("Show app menus")
             stack.addArrangedSubview(b)
