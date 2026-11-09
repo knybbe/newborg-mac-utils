@@ -61,27 +61,44 @@ public struct MenuNode: Equatable {
     }
 }
 
-/// Where the title-bar strip goes, in global top-left coordinates.
+/// Where the title-bar overlay goes, in global top-left coordinates.
+/// Geometry matches the standalone MacWinMenu observable layout (hover band over the
+/// traffic-light cluster when collapsed; full-width title-bar strip when expanded).
 public enum StripPlacement {
-    public static let gapAfterTrafficLights: CGFloat = 8
-    public static let trailingMargin: CGFloat = 12
-    public static let height: CGFloat = 22
-    public static let minimumWidth: CGFloat = 30
+    /// Collapsed hover-band height (standalone final value).
+    public static let hoverBandHeight: CGFloat = 8
+    /// Minimum collapsed band width when traffic lights are unknown.
+    public static let collapsedMinWidth: CGFloat = 52
+    /// Typical macOS window top corner radius the expanded strip mirrors.
+    public static let windowCornerRadius: CGFloat = 20
+    /// Collapsed band fill opacity (gray).
+    public static let hoverBandOpacity: CGFloat = 0.4
+    /// Leave-dismiss grace after pointer exits the strip (seconds).
+    public static let leaveDismissGrace: TimeInterval = 0.42
+    /// Expanded title font size.
+    public static let titleFontSize: CGFloat = 13
+    /// Fallback title-bar height when traffic lights are missing.
+    public static let minimumTitleBarHeight: CGFloat = 28
 
-    /// - Parameters:
-    ///   - window: window frame (top-left global).
-    ///   - trafficLights: frame of the right-most traffic-light button, if the app exposes it.
-    ///   - desiredWidth: width the strip would like (collapsed pill or full title row).
-    ///   - screen: the screen frame holding the window (top-left global).
-    /// - Returns: nil when there is not enough room or the title bar is off-screen.
-    public static func frame(window: CGRect, trafficLights: CGRect?, desiredWidth: CGFloat, screen: CGRect) -> CGRect? {
-        let x = (trafficLights?.maxX ?? (window.minX + 70)) + gapAfterTrafficLights
-        let centerY = trafficLights?.midY ?? (window.minY + 14)
-        let y = (centerY - height / 2).rounded()
-        let room = window.maxX - trailingMargin - x
-        let width = min(desiredWidth, room)
-        guard width >= minimumWidth else { return nil }
-        let r = CGRect(x: x.rounded(), y: y, width: width.rounded(), height: height)
+    /// Thin band over the traffic-light cluster, flush with the window top.
+    public static func collapsedFrame(window: CGRect, trafficLights: CGRect?, screen: CGRect) -> CGRect? {
+        let lights = trafficLights ?? CGRect(x: window.minX + 7, y: window.minY + 6, width: collapsedMinWidth, height: 16)
+        let width = max(lights.width, collapsedMinWidth)
+        let r = CGRect(x: lights.minX.rounded(), y: window.minY.rounded(), width: width.rounded(), height: hoverBandHeight)
+        guard screen.intersects(r), r.minY >= screen.minY - 1, r.maxY <= window.maxY else { return nil }
+        return r
+    }
+
+    /// Full-width strip covering the title-bar / traffic-light area.
+    public static func expandedFrame(window: CGRect, trafficLights: CGRect?, screen: CGRect) -> CGRect? {
+        let topY = window.minY
+        let height: CGFloat
+        if let lights = trafficLights {
+            height = max(lights.maxY - topY + 2, max(minimumTitleBarHeight, lights.height + 12))
+        } else {
+            height = minimumTitleBarHeight
+        }
+        let r = CGRect(x: window.minX.rounded(), y: topY.rounded(), width: window.width.rounded(), height: height.rounded())
         guard screen.intersects(r), r.minY >= screen.minY - 1 else { return nil }
         return r
     }

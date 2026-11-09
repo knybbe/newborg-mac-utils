@@ -103,16 +103,30 @@ public final class AXWindow: Equatable {
         return (v as! AXValue)
     }
 
-    /// Frame of the zoom (green) traffic-light button, used to place the title-bar strip.
+    /// Frame of the zoom (green) traffic-light button.
     public var zoomButtonFrame: CGRect? {
-        for attr in [kAXZoomButtonAttribute, kAXFullScreenButtonAttribute, kAXMinimizeButtonAttribute, kAXCloseButtonAttribute] {
-            if let b: AXUIElement = Self.copy(element, attr) {
-                AXUIElementSetMessagingTimeout(b, Self.messagingTimeout)
-                let w = AXWindow(element: b, pid: pid)
-                if let f = w.frame, f.width > 0 { return f }
-            }
+        buttonFrame(kAXZoomButtonAttribute) ?? buttonFrame(kAXFullScreenButtonAttribute)
+            ?? buttonFrame(kAXMinimizeButtonAttribute) ?? buttonFrame(kAXCloseButtonAttribute)
+    }
+
+    /// Union of close / minimize / zoom button frames (traffic-light cluster).
+    public var trafficLightsFrame: CGRect? {
+        let attrs = [kAXCloseButtonAttribute as String, kAXMinimizeButtonAttribute as String,
+                     kAXZoomButtonAttribute as String, kAXFullScreenButtonAttribute as String]
+        var union: CGRect?
+        for attr in attrs {
+            guard let f = buttonFrame(attr), f.width > 0 else { continue }
+            union = union.map { $0.union(f) } ?? f
         }
-        return nil
+        return union
+    }
+
+    private func buttonFrame(_ attr: String) -> CGRect? {
+        guard let b: AXUIElement = Self.copy(element, attr) else { return nil }
+        AXUIElementSetMessagingTimeout(b, Self.messagingTimeout)
+        let w = AXWindow(element: b, pid: pid)
+        guard let f = w.frame, f.width > 0 else { return nil }
+        return f
     }
 
     // MARK: Mutation

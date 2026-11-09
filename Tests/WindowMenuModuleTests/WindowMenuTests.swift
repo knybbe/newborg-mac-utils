@@ -31,24 +31,39 @@ final class WindowMenuTests: XCTestCase {
     }
 
     let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    // Window top-left global: (100,100) size 800x600. Traffic-light cluster spans close→zoom.
+    let window = CGRect(x: 100, y: 100, width: 800, height: 600)
+    let lights = CGRect(x: 112, y: 106, width: 54, height: 16)
 
-    func testStripSitsRightOfTrafficLights() {
-        let r = StripPlacement.frame(window: CGRect(x: 100, y: 100, width: 800, height: 600),
-                                     trafficLights: CGRect(x: 152, y: 106, width: 14, height: 16),
-                                     desiredWidth: 300, screen: screen)
-        XCTAssertEqual(r, CGRect(x: 174, y: 103, width: 300, height: 22))
+    func testCollapsedHoverBandSitsOverTrafficLights() {
+        let r = StripPlacement.collapsedFrame(window: window, trafficLights: lights, screen: screen)
+        XCTAssertEqual(r?.height, StripPlacement.hoverBandHeight)
+        XCTAssertEqual(r?.minX, lights.minX)
+        XCTAssertEqual(r?.width, max(lights.width, StripPlacement.collapsedMinWidth))
+        // Band hangs from the window's top edge downward.
+        XCTAssertEqual(r?.minY, window.minY)
+        XCTAssertEqual(StripPlacement.leaveDismissGrace, 0.42, accuracy: 0.001)
+        XCTAssertEqual(StripPlacement.windowCornerRadius, 20)
+        XCTAssertEqual(StripPlacement.hoverBandOpacity, 0.4, accuracy: 0.001)
     }
 
-    func testStripShrinksToWindowAndHidesWhenTooNarrow() {
-        let narrow = StripPlacement.frame(window: CGRect(x: 0, y: 30, width: 250, height: 300),
-                                          trafficLights: CGRect(x: 52, y: 36, width: 14, height: 16), desiredWidth: 400, screen: screen)
-        XCTAssertEqual(narrow?.width, 250 - 12 - 74)
-        XCTAssertNil(StripPlacement.frame(window: CGRect(x: 0, y: 30, width: 100, height: 300),
-                                          trafficLights: CGRect(x: 52, y: 36, width: 14, height: 16), desiredWidth: 400, screen: screen))
+    func testExpandedStripFillsTitleBarWidth() {
+        let r = StripPlacement.expandedFrame(window: window, trafficLights: lights, screen: screen)
+        XCTAssertEqual(r?.minX, window.minX)
+        XCTAssertEqual(r?.width, window.width)
+        XCTAssertEqual(r?.minY, window.minY)
+        XCTAssertGreaterThanOrEqual(r?.height ?? 0, 28)
     }
 
-    func testStripFallsBackWithoutTrafficLights() {
-        let r = StripPlacement.frame(window: CGRect(x: 0, y: 40, width: 800, height: 300), trafficLights: nil, desiredWidth: 100, screen: screen)
-        XCTAssertEqual(r?.minX, 78)
+    func testCollapsedFallbackWithoutTrafficLights() {
+        let r = StripPlacement.collapsedFrame(window: window, trafficLights: nil, screen: screen)
+        XCTAssertEqual(r?.minX, window.minX + 7)
+        XCTAssertEqual(r?.width, StripPlacement.collapsedMinWidth)
+    }
+
+    func testHiddenWhenTitleBarOffScreen() {
+        let off = CGRect(x: 0, y: -40, width: 800, height: 300)
+        XCTAssertNil(StripPlacement.collapsedFrame(window: off, trafficLights: lights, screen: screen))
+        XCTAssertNil(StripPlacement.expandedFrame(window: off, trafficLights: lights, screen: screen))
     }
 }

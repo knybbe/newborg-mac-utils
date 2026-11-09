@@ -10,7 +10,7 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 - [ ] Without Screen Recording: friendly message + Settings opens; nothing put on the clipboard.
 
 ## Window Menu
-- [ ] Pill appears right of the traffic lights of the focused window; follows moves/resizes (hides while moving).
+- [ ] Hover band appears over the traffic lights; expands to a full-width title-bar strip of the focused window; follows moves/resizes (hides while moving).
 - [ ] Hover expands, leaving collapses after a short grace; click pins; ⌃⌥M toggles.
 - [ ] Clicking File/Edit/View opens the native menu with shortcuts, checkmarks, disabled items and submenus; choosing an item runs it.
 - [ ] Help → "Search Help…" opens the app's real Help menu.
