@@ -2,20 +2,27 @@ import AppKit
 import ApplicationServices
 import CoreGraphics
 
-/// Accessibility and Screen Recording status. Never resets TCC; the user grants in System Settings.
+/// Accessibility and Screen Recording status. Never resets TCC except via the explicit
+/// `clearStaleAccessibilityGrant()` action (bundle-id scoped). The user grants in System Settings.
 public final class Permissions: ObservableObject {
     public static let shared = Permissions()
+    public static let accessibilityBundleId = "fi.iki.kny.NewborgMacUtils"
 
     @Published public private(set) var accessibility = AXIsProcessTrusted()
     @Published public private(set) var screenRecording = CGPreflightScreenCaptureAccess()
 
-    private var token: NSObjectProtocol?
+    private var tokens: [NSObjectProtocol] = []
 
     private init() {
-        // Re-check whenever any app activates (e.g. returning from System Settings). No timer.
-        token = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
+        let nc = NSWorkspace.shared.notificationCenter
+        // Re-check when any app activates (e.g. returning from System Settings). No timer.
+        tokens.append(nc.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] _ in
             self?.refresh()
-        }
+        })
+        // Menu bar apps also get this when the popover/settings window becomes key.
+        tokens.append(NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.refresh()
+        })
     }
 
     public func refresh() {
@@ -32,7 +39,37 @@ public final class Permissions: ObservableObject {
     public func requestAccessibility() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
+        openSettings(.accessibility)
         refresh()
+    }
+
+    /// Opens Privacy → Accessibility and refreshes trust when the user comes back. Prefer this
+    /// over the silent prompt when a stale grant (old ad-hoc cdhash) may already be listed.
+    public func openAccessibilitySettings() {
+        openSettings(.accessibility)
+        refresh()
+    }
+
+    /// Clears only this app's Accessibility grant (`tccutil reset Accessibility <bundle id>`),
+    /// then opens the Accessibility pane so the user can allow the current build once.
+    /// Use when a leftover row from an earlier ad-hoc build blocks the new signature.
+    @discardableResult
+    public func clearStaleAccessibilityGrant() -> Bool {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        proc.arguments = ["reset", "Accessibility", Self.accessibilityBundleId]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+        } catch {
+            return false
+        }
+        let ok = proc.terminationStatus == 0
+        openSettings(.accessibility)
+        refresh()
+        return ok
     }
 
     public func requestScreenRecording() {

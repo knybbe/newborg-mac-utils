@@ -27,13 +27,31 @@ if [ ! -f "$OUT/AppIcon.icns" ] || [ scripts/make-icon.swift -nt "$OUT/AppIcon.i
 fi
 cp "$OUT/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
+# Prefer an explicit SIGN_IDENTITY (Developer ID for notarized releases). Otherwise ensure and
+# use the stable local self-signed identity so TCC grants survive rebuilds. Ad-hoc is last resort.
+LOCAL_ID="Newborg Mac Utils Local"
+KC="${HOME}/Library/Application Support/Newborg Mac Utils/signing.keychain-db"
+if [ -z "${SIGN_IDENTITY:-}" ]; then
+  if scripts/ensure-local-signing-identity.sh; then
+    SIGN_IDENTITY="$LOCAL_ID"
+  fi
+fi
 if [ -n "${SIGN_IDENTITY:-}" ]; then
-  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
-  echo "Signed with: $SIGN_IDENTITY"
+  if [ "$SIGN_IDENTITY" = "$LOCAL_ID" ]; then
+    # Sign by certificate SHA-1 from the private keychain (CN can be ambiguous).
+    HASH=$(security find-identity -p codesigning "$KC" 2>/dev/null | awk -v n="$LOCAL_ID" '$0 ~ n {print $2; exit}')
+    [ -n "$HASH" ] || { echo "error: local signing identity hash not found" >&2; exit 1; }
+    security unlock-keychain -p "$(cat "${HOME}/Library/Application Support/Newborg Mac Utils/.signing-keychain-pass")" "$KC" >/dev/null
+    codesign --force --keychain "$KC" --sign "$HASH" "$APP"
+    echo "Signed with: $LOCAL_ID ($HASH)"
+  else
+    codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
+    echo "Signed with: $SIGN_IDENTITY"
+  fi
 else
   codesign --force --sign - "$APP"
   echo "NOTE: ad-hoc signature (local testing only). macOS ties permissions to the signature,"
-  echo "      so Accessibility may need re-allowing after each local rebuild. Releases need SIGN_IDENTITY."
+  echo "      so Accessibility may need re-allowing after each local rebuild."
 fi
 codesign --verify --strict "$APP"
 echo "Built $APP ($VERSION)"
@@ -47,6 +65,13 @@ if [ "${1:-}" = "--dmg" ]; then
   ln -s /Applications "$STAGE/Applications"
   hdiutil create -volname "Newborg Mac Utils" -srcfolder "$STAGE" -format UDZO -fs HFS+ "$DMG" >/dev/null
   rm -rf "$STAGE"
-  [ -n "${SIGN_IDENTITY:-}" ] && codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+  if [ -n "${SIGN_IDENTITY:-}" ]; then
+    if [ "$SIGN_IDENTITY" = "$LOCAL_ID" ]; then
+      HASH=$(security find-identity -p codesigning "$KC" 2>/dev/null | awk -v n="$LOCAL_ID" '$0 ~ n {print $2; exit}')
+      codesign --force --keychain "$KC" --sign "$HASH" "$DMG"
+    else
+      codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
+    fi
+  fi
   shasum -a 256 "$DMG" | tee "$DMG.sha256"
 fi

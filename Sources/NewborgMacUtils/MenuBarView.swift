@@ -24,8 +24,13 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             if !permissions.accessibility {
-                PermissionBanner(text: "Allow Accessibility so Newborg can move windows and read app menus.",
-                                 button: "Allow…") { permissions.requestAccessibility() }
+                PermissionBanner(
+                    text: "Accessibility is off. Newborg needs it to move windows and read app menus.",
+                    detail: "If you already enabled it, remove any old “Newborg Mac Utils” rows in System Settings → Privacy & Security → Accessibility (or use Clear Stale Grant below), then allow this build once.",
+                    button: "Open Accessibility Settings",
+                    secondary: "Clear Stale Grant",
+                    action: { permissions.openAccessibilitySettings() },
+                    secondaryAction: { permissions.clearStaleAccessibilityGrant() })
             }
             Picker("", selection: $tab) {
                 ForEach(PopoverTab.allCases) { t in Label(t.title, systemImage: t.symbol).tag(t) }
@@ -79,7 +84,6 @@ struct MenuBarView: View {
 
     private var footer: some View {
         HStack {
-            Button("Settings…") { openSettings(.general) }.buttonStyle(.borderless)
             Spacer()
             Button("Quit") { quit() }.buttonStyle(.borderless).keyboardShortcut("q")
         }
@@ -113,14 +117,28 @@ struct AppGlyph: View {
 
 struct PermissionBanner: View {
     let text: String
+    var detail: String? = nil
     let button: String
+    var secondary: String? = nil
     let action: () -> Void
+    var secondaryAction: (() -> Void)? = nil
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            Button(button, action: action).controlSize(.small)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
+                Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+            }
+            if let detail {
+                Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                Button(button, action: action).controlSize(.small).buttonStyle(.borderedProminent)
+                if let secondary, let secondaryAction {
+                    Button(secondary, action: secondaryAction).controlSize(.small)
+                }
+                Spacer(minLength: 0)
+            }
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.12)))

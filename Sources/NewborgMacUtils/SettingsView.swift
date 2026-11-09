@@ -90,8 +90,9 @@ struct GeneralSettings: View {
         }
         Card {
             SectionTitle("Permissions", symbol: "lock.shield")
-            PermissionRow(title: "Accessibility", detail: "Move and resize windows, read app menus.", granted: permissions.accessibility,
-                          action: { permissions.requestAccessibility() }, open: { permissions.openSettings(.accessibility) })
+            PermissionRow(title: "Accessibility", detail: "Move and resize windows, read app menus. If a leftover row from an older build blocks this one, clear the stale grant and allow again.", granted: permissions.accessibility,
+                          action: { permissions.requestAccessibility() }, open: { permissions.openAccessibilitySettings() },
+                          clearStale: { permissions.clearStaleAccessibilityGrant() })
             Divider()
             PermissionRow(title: "Screen Recording", detail: "Only for window screenshots. Nothing is saved or uploaded.", granted: permissions.screenRecording,
                           action: { permissions.requestScreenRecording() }, open: { permissions.openSettings(.screenRecording) })
@@ -109,19 +110,27 @@ struct PermissionRow: View {
     let granted: Bool
     let action: () -> Void
     let open: () -> Void
+    var clearStale: (() -> Void)? = nil
 
     var body: some View {
-        HStack {
+        HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body.weight(.semibold))
                 Text(detail).font(.caption).foregroundStyle(.secondary)
             }
-            Spacer()
+            Spacer(minLength: 8)
             if granted {
                 StatusBadge("Allowed", color: .green)
             } else {
-                Button("Allow…", action: action)
-                Button("Open Settings", action: open).buttonStyle(.borderless)
+                VStack(alignment: .trailing, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Button("Allow…", action: action)
+                        Button("Open Settings", action: open).buttonStyle(.borderless)
+                    }
+                    if let clearStale {
+                        Button("Clear Stale Grant", action: clearStale).buttonStyle(.borderless).font(.caption)
+                    }
+                }
             }
         }
     }

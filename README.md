@@ -17,7 +17,10 @@ Status: **v0.1 (development)** — see [the plan](docs/superpowers/plans/2026-11
 swift test                 # unit tests (geometry, layouts, selection, editing, identity, planner, updater, …)
 scripts/build-app.sh       # build/Newborg Mac Utils.app (ad-hoc signed for local testing)
 scripts/build-app.sh --dmg # + build/NewborgMacUtils-<version>.dmg and .sha256
-SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh --dmg   # release signing
+# Default: stable local self-signed identity (scripts/ensure-local-signing-identity.sh)
+# so Accessibility grants survive rebuilds. Private keychain under
+# ~/Library/Application Support/Newborg Mac Utils/ — never commit it.
+SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh --dmg   # notarized release
 ```
 
 `NewborgMacUtils --render-previews <dir>` renders the popover, settings, onboarding and Snap editor to PNGs offscreen for design review (starts no modules).
