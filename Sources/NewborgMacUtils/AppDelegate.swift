@@ -28,6 +28,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             quit: { NSApp.terminate(nil) }))
         if #available(macOS 13.0, *) { (popover.contentViewController as? NSHostingController<MenuBarView>)?.sizingOptions = [.preferredContentSize] }
         model.applyEnablement()
+        if CommandLine.arguments.contains("--show-settings") {
+            showSettingsGeometryProbeAndExit()
+            return
+        }
         if !model.settings.settings.onboardingCompleted { showOnboarding() }
     }
 
@@ -44,19 +48,87 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func showSettings(tab: SettingsTab = .general) {
         popover.performClose(nil)
+        let screen = NSScreen.main?.visibleFrame
+            ?? CGRect(x: 0, y: 0, width: SettingsWindowSizing.defaultContentWidth,
+                      height: SettingsWindowSizing.defaultContentHeight)
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 560),
-                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            let size = SettingsWindowSizing.defaultContentSize
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                             backing: .buffered, defer: false)
             w.title = "Newborg Mac Utils"
             w.titlebarAppearsTransparent = true
             w.isReleasedWhenClosed = false
-            w.minSize = NSSize(width: 680, height: 480)
+            w.minSize = SettingsWindowSizing.minimumContentSize
             w.center()
             settingsWindow = w
         }
-        settingsWindow?.contentViewController = NSHostingController(rootView: SettingsView(model: model, initialTab: tab))
+        // NavigationSplitView’s intrinsic size is ~300×110. Default NSHostingController
+        // sizingOptions overwrite minSize and shrink the window on every reopen — disable them.
+        let host = NSHostingController(rootView: SettingsView(model: model, initialTab: tab)
+            .frame(minWidth: SettingsWindowSizing.minimumContentWidth,
+                   minHeight: SettingsWindowSizing.minimumContentHeight))
+        // Disable ALL auto-sizing: the default (rawValue 7) overwrites minSize with
+        // NavigationSplitView’s intrinsic ~300×110 and shrinks the window on reopen.
+        host.sizingOptions = []
+        let current = settingsWindow?.contentLayoutRect.size
+        let size = SettingsWindowSizing.contentSizeForOpen(current: current.map { CGSize(width: $0.width, height: $0.height) },
+                                                           visibleScreen: CGRect(origin: .zero, size: screen.size))
+        settingsWindow?.contentViewController = host
+        applySettingsWindowSize(size)
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+        // sizingOptions=[] asynchronously clears minSize to zero (sometimes after the first
+        // layout pass) — re-assert now and once more shortly after layout settles.
+        DispatchQueue.main.async { [weak self] in self?.applySettingsWindowSize(nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.applySettingsWindowSize(nil)
+        }
+    }
+
+    /// Enforces minimum + optional content size on the Settings window after hosting changes.
+    private func applySettingsWindowSize(_ content: CGSize?) {
+        guard let w = settingsWindow else { return }
+        let screen = NSScreen.main?.visibleFrame
+            ?? CGRect(x: 0, y: 0, width: SettingsWindowSizing.defaultContentWidth,
+                      height: SettingsWindowSizing.defaultContentHeight)
+        w.minSize = SettingsWindowSizing.minimumContentSize
+        let proposed = content ?? w.contentLayoutRect.size
+        let size = SettingsWindowSizing.contentSizeForOpen(current: proposed, visibleScreen: CGRect(origin: .zero, size: screen.size))
+        if SettingsWindowSizing.isUnusable(w.contentLayoutRect.size) || content != nil {
+            w.setContentSize(size)
+        }
+    }
+
+
+    /// `NewborgMacUtils --show-settings`: open Settings, print geometry, simulate reopen, exit.
+    private func showSettingsGeometryProbeAndExit() {
+        NSApp.setActivationPolicy(.regular)
+        showSettings(tab: .general)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self, let w = self.settingsWindow else { print("SETTINGS_PROBE missing"); exit(2) }
+            let s1 = w.frame.size
+            let c1 = w.contentLayoutRect.size
+            let m1 = w.minSize
+            print("SETTINGS_OPEN frame=\(Int(s1.width))x\(Int(s1.height)) content=\(Int(c1.width))x\(Int(c1.height)) min=\(Int(m1.width))x\(Int(m1.height))")
+            w.minSize = NSSize(width: 242, height: 112)
+            w.setContentSize(NSSize(width: 298, height: 112))
+            print("SETTINGS_SIMULATED_TINY frame=\(Int(w.frame.width))x\(Int(w.frame.height))")
+            self.showSettings(tab: .snap)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                let s2 = w.frame.size
+                let c2 = w.contentLayoutRect.size
+                let m2 = w.minSize
+                print("SETTINGS_REOPEN frame=\(Int(s2.width))x\(Int(s2.height)) content=\(Int(c2.width))x\(Int(c2.height)) min=\(Int(m2.width))x\(Int(m2.height))")
+                let ok = s2.width >= 680 && s2.height >= 480 && m2.width >= 680 && m2.height >= 480
+                print(ok ? "SETTINGS_PROBE_OK" : "SETTINGS_PROBE_FAIL")
+                let task = Process()
+                task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                task.arguments = ["-l", String(w.windowNumber), "-x", "/tmp/nmu-settings-live.png"]
+                try? task.run(); task.waitUntilExit()
+                exit(ok ? 0 : 1)
+            }
+        }
     }
 
     func showOnboarding() {

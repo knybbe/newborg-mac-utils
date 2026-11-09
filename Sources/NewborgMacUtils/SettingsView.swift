@@ -41,7 +41,7 @@ struct SettingsView: View {
             List(SettingsTab.allCases, selection: $tab) { t in
                 Label(t.title, systemImage: t.symbol).tag(t)
             }
-            .navigationSplitViewColumnWidth(190)
+            .navigationSplitViewColumnWidth(min: 160, ideal: 190, max: 240)
         } detail: {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -58,6 +58,7 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
