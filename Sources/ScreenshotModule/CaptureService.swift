@@ -97,10 +97,11 @@ public final class CaptureService {
 /// Maps ScreenCaptureKit / Foundation errors onto `CaptureError`. Permission-shaped failures
 /// must not be reported as a “protected window”.
 enum CaptureFailureMap {
-    /// `SCStreamError.userDeclined` / `missingEntitlements` (negative codes).
-    static let permissionCodes: Set<Int> = [-3801, -3802]
-    /// `SCStreamError.missingWindow` / `missingDisplay` / `missingApplication`.
-    static let missingWindowCodes: Set<Int> = [-3804, -3805, -3806]
+    /// `SCStreamError.userDeclined` (-3801) and `missingEntitlements` (-3803).
+    static let permissionCodes: Set<Int> = [-3801, -3803]
+    /// `failedNoMatchingApplicationContext` (-3806), `noWindowList` (-3813),
+    /// `noDisplayList` (-3814), `noCaptureSource` (-3815).
+    static let missingWindowCodes: Set<Int> = [-3806, -3813, -3814, -3815]
 
     static func fromScreenCaptureKit(_ error: Error) -> CaptureError? {
         if let c = error as? CaptureError { return c }
@@ -113,7 +114,8 @@ enum CaptureFailureMap {
             if let code = SCStreamError.Code(rawValue: ns.code) {
                 switch code {
                 case .userDeclined, .missingEntitlements: return .needsPermission
-                case .missingWindow, .missingDisplay, .missingApplication: return .noWindow
+                case .noWindowList, .noDisplayList, .noCaptureSource, .failedNoMatchingApplicationContext:
+                    return .noWindow
                 default: break
                 }
             }

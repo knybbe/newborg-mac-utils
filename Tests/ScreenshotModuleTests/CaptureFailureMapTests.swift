@@ -9,7 +9,7 @@ final class CaptureFailureMapTests: XCTestCase {
     }
 
     func testEntitlementNSErrorIsNeedsPermission() {
-        let err = NSError(domain: "com.apple.ScreenCaptureKit.SCStreamErrorDomain", code: -3802,
+        let err = NSError(domain: "com.apple.ScreenCaptureKit.SCStreamErrorDomain", code: -3803,
                           userInfo: [NSLocalizedDescriptionKey: "missing entitlements"])
         XCTAssertEqual(CaptureFailureMap.fromScreenCaptureKit(err), .needsPermission)
     }
