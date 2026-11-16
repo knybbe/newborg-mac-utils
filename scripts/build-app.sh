@@ -44,7 +44,8 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
     security unlock-keychain -p "$(cat "${HOME}/Library/Application Support/Newborg Mac Utils/.signing-keychain-pass")" "$KC" >/dev/null
     HASH_LC=$(printf '%s' "$HASH" | tr 'A-F' 'a-f')
     REQ="designated => identifier \"fi.iki.kny.NewborgMacUtils\" and certificate leaf = H\"${HASH_LC}\""
-    codesign --force --keychain "$KC" --sign "$HASH" -r "$REQ" "$APP"
+    # -r FILE is a path; -r =TEXT is a literal requirement (codesign(1) "Specifying requirements").
+    codesign --force --keychain "$KC" --sign "$HASH" -r "=$REQ" "$APP"
     GOT=$(codesign -d -r- "$APP" 2>&1)
     echo "$GOT" | grep -F 'fi.iki.kny.NewborgMacUtils' >/dev/null \
       || { echo "error: designated requirement missing identifier" >&2; exit 1; }
