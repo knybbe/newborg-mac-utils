@@ -12,6 +12,7 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 
 ## Window Menu
 - [ ] Expand the title-bar strip, then right-click a menu title (File, Edit, …): the strip stays visible and that menu opens; choosing an item still works. A left-click outside the strip still collapses it.
+- [ ] Open the macOS Apps grid (the full-screen launcher). Right-click an app icon: the grid stays open and the context menu appears; choosing an item still works. The Window Menu strip must not appear over the grid. Quit Mac Utils and repeat if you need to compare with 0.1.7.
 - [ ] Hover band appears over the traffic lights; expands to a full-width title-bar strip of the focused window; follows moves/resizes (hides while moving).
 - [ ] Hover expands, leaving collapses after a short grace; click pins; ⌃⌥M toggles.
 - [ ] Clicking File/Edit/View opens the native menu with shortcuts, checkmarks, disabled items and submenus; choosing an item runs it.

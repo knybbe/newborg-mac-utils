@@ -42,9 +42,11 @@ public final class AXWindow: Equatable {
         guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &hit) == .success, var el = hit else { return nil }
         var pid: pid_t = 0
         AXUIElementGetPid(el, &pid)
-        if pid == getpid() { return nil }
+        if pid == getpid() || SystemSurface.isIgnored(pid: pid) { return nil }
         for _ in 0..<12 {
-            if (copy(el, kAXRoleAttribute) as String?) == (kAXWindowRole as String) { return AXWindow(element: el, pid: pid) }
+            if (copy(el, kAXRoleAttribute) as String?) == (kAXWindowRole as String) {
+                return AXWindow(element: el, pid: pid)
+            }
             if let w: AXUIElement = copy(el, kAXWindowAttribute) { return AXWindow(element: w, pid: pid) }
             guard let parent: AXUIElement = copy(el, kAXParentAttribute) else { return nil }
             el = parent
@@ -74,6 +76,10 @@ public final class AXWindow: Equatable {
     public var isSnappable: Bool {
         guard role == (kAXWindowRole as String), subrole == (kAXStandardWindowSubrole as String),
               !isFullScreen, !isMinimized else { return false }
+        if SystemSurface.shouldIgnore(bundleIdentifier: NSRunningApplication(processIdentifier: pid)?.bundleIdentifier,
+                                      windowLevel: windowLevel) {
+            return false
+        }
         var settable: DarwinBoolean = false
         return AXUIElementIsAttributeSettable(element, kAXPositionAttribute as CFString, &settable) == .success && settable.boolValue
     }
@@ -151,16 +157,27 @@ public final class AXWindow: Equatable {
 
     /// CG window number for capture, matched by owner pid and exact bounds. nil when ambiguous.
     public var cgWindowID: CGWindowID? {
+        matchingCGWindow(requireNormalLevel: true)?[kCGWindowNumber as String] as? CGWindowID
+    }
+
+    /// Window-server layer of this window, if a unique on-screen match exists.
+    public var windowLevel: Int? {
+        matchingCGWindow(requireNormalLevel: false)?[kCGWindowLayer as String] as? Int
+    }
+
+    private func matchingCGWindow(requireNormalLevel: Bool) -> [String: Any]? {
         guard let f = frame else { return nil }
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
         let matches = list.filter { info in
             guard (info[kCGWindowOwnerPID as String] as? pid_t) == pid,
-                  (info[kCGWindowLayer as String] as? Int) == 0,
                   let b = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: b) else { return false }
+            if requireNormalLevel && (info[kCGWindowLayer as String] as? Int) != SystemSurface.normalWindowLevel {
+                return false
+            }
             return abs(rect.minX - f.minX) < 1 && abs(rect.minY - f.minY) < 1 && abs(rect.width - f.width) < 1 && abs(rect.height - f.height) < 1
         }
         guard matches.count == 1 else { return nil }
-        return matches[0][kCGWindowNumber as String] as? CGWindowID
+        return matches[0]
     }
 }

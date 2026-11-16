@@ -55,6 +55,12 @@ public final class WindowTracker: ObservableObject {
 
     private func activated(_ app: NSRunningApplication) {
         guard app.processIdentifier != getpid() else { return }
+        // Apps grid / Dock / Spotlight / etc. must not become the focused target, and must not
+        // trigger a Window Menu `orderFrontRegardless` — that dismisses the overlay.
+        if SystemSurface.isIgnored(app) {
+            hideFocused()
+            return
+        }
         lastApp = app
         attachObserver(pid: app.processIdentifier)
         scheduleRefresh()
@@ -108,11 +114,24 @@ public final class WindowTracker: ObservableObject {
 
     public func refreshNow() {
         guard users > 0, AXIsProcessTrusted(), let app = lastApp, !app.isTerminated else {
-            if focused != nil { focused = nil; changes.send(nil) }
+            hideFocused()
+            return
+        }
+        if SystemSurface.isIgnored(app) || SystemSurface.isOverlayPresentOnScreen() {
+            hideFocused()
             return
         }
         let snap = AXWindow.focused(pid: app.processIdentifier).map { WindowSnapshot(window: $0, app: app) }
+        if let snap, SystemSurface.shouldIgnore(snap) {
+            hideFocused()
+            return
+        }
         if snap != focused { focused = snap }
         changes.send(snap)
+    }
+
+    private func hideFocused() {
+        if focused != nil { focused = nil }
+        changes.send(nil)
     }
 }

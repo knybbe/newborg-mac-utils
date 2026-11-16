@@ -89,7 +89,9 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
 
     func update(for snap: WindowSnapshot?) {
         guard !menuOpen else { return }
-        guard let snap, !snap.isFullScreen, snap.frame.width > 120 else { hide(); snapshot = nil; return }
+        guard let snap, !snap.isFullScreen, snap.frame.width > 120, !SystemSurface.shouldIgnore(snap) else {
+            hide(); snapshot = nil; return
+        }
         let appChanged = snapshot?.pid != snap.pid
         let windowChanged = snapshot.map { $0.window != snap.window } ?? true
         snapshot = snap
