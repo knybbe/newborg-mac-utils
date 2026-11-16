@@ -43,4 +43,15 @@ final class PointerHookPlanTests: XCTestCase {
         XCTAssertFalse(m.isDragMonitoring)
         XCTAssertEqual(m.plan, .idle)
     }
+
+    func testIdleAndDragHooksExcludeRightMouse() {
+        let right: NSEvent.EventTypeMask = [.rightMouseDown, .rightMouseDragged, .rightMouseUp]
+        for p in [PointerHookPlan.idle, .dragging] {
+            XCTAssertTrue(p.globalMonitor.intersection(right).isEmpty)
+            XCTAssertTrue(p.localMonitor.intersection(right).isEmpty)
+            XCTAssertTrue(p.dragLocalMonitor.intersection(right).isEmpty)
+            XCTAssertFalse(p.sessionTap.contains(.rightMouseDown))
+            XCTAssertFalse(p.sessionTap.contains(.rightMouseUp))
+        }
+    }
 }

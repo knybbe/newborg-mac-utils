@@ -44,7 +44,8 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
         p.backgroundColor = .clear
         p.hasShadow = false
         p.becomesKeyOnlyIfNeeded = true
-        p.collectionBehavior = [.transient, .ignoresCycle, .fullScreenNone, .moveToActiveSpace]
+        // Not .transient: AppKit would order the panel out on a right-click or when an NSMenu opens.
+        p.collectionBehavior = [.ignoresCycle, .fullScreenNone, .moveToActiveSpace]
         p.isReleasedWhenClosed = false
 
         root.wantsLayer = true
@@ -136,10 +137,19 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
 
     func collapseIfOutside(_ p: CGPoint) {
         guard expanded, !menuOpen, let f = panel?.frame else { return }
+        if menuWindowContains(p) { return }
         if !DisplayInventory.topLeft(f).insetBy(dx: -4, dy: -4).contains(p) {
             pinned = false
             setExpanded(false)
         }
+    }
+
+    /// An open `NSMenu` lives in its own window; a left-click there is not “outside” the strip.
+    private func menuWindowContains(_ p: CGPoint) -> Bool {
+        for w in NSApp.windows where w !== panel && w.className.contains("Menu") {
+            if DisplayInventory.topLeft(w.frame).insetBy(dx: -4, dy: -4).contains(p) { return true }
+        }
+        return false
     }
 
     private func setExpanded(_ e: Bool) {
@@ -192,6 +202,8 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
         b.tag = tag
         b.target = self
         b.action = #selector(titleClicked(_:))
+        // Right-click (and control-click via leftMouseUp) must open the same menu, not dismiss the strip.
+        b.sendAction(on: [.leftMouseUp, .rightMouseUp])
         b.translatesAutoresizingMaskIntoConstraints = false
         b.heightAnchor.constraint(equalToConstant: 22).isActive = true
         let pad: CGFloat = (title == "" || title.count <= 1) ? 10 : 8

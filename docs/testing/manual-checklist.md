@@ -8,8 +8,10 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 - [ ] Exact 1920 × 1080; custom size Apply.
 - [ ] Copy Window Screenshot: paste into Preview → no shadow, pixel size matches the message.
 - [ ] Without Screen Recording: friendly message + Settings opens; nothing put on the clipboard.
+- [ ] After installing an update over the previous signed build: Screen Recording and Accessibility still Allowed without a re-grant; a window screenshot still copies. If capture fails while the toggle looks on, use Reset & re-grant, allow again, and reopen the app.
 
 ## Window Menu
+- [ ] Expand the title-bar strip, then right-click a menu title (File, Edit, …): the strip stays visible and that menu opens; choosing an item still works. A left-click outside the strip still collapses it.
 - [ ] Hover band appears over the traffic lights; expands to a full-width title-bar strip of the focused window; follows moves/resizes (hides while moving).
 - [ ] Hover expands, leaving collapses after a short grace; click pins; ⌃⌥M toggles.
 - [ ] Clicking File/Edit/View opens the native menu with shortcuts, checkmarks, disabled items and submenus; choosing an item runs it.

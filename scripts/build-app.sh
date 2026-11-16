@@ -42,8 +42,16 @@ if [ -n "${SIGN_IDENTITY:-}" ]; then
     HASH=$(security find-identity -p codesigning "$KC" 2>/dev/null | awk -v n="$LOCAL_ID" '$0 ~ n {print $2; exit}')
     [ -n "$HASH" ] || { echo "error: local signing identity hash not found" >&2; exit 1; }
     security unlock-keychain -p "$(cat "${HOME}/Library/Application Support/Newborg Mac Utils/.signing-keychain-pass")" "$KC" >/dev/null
-    codesign --force --keychain "$KC" --sign "$HASH" "$APP"
-    echo "Signed with: $LOCAL_ID ($HASH)"
+    HASH_LC=$(printf '%s' "$HASH" | tr 'A-F' 'a-f')
+    REQ="designated => identifier \"fi.iki.kny.NewborgMacUtils\" and certificate leaf = H\"${HASH_LC}\""
+    codesign --force --keychain "$KC" --sign "$HASH" -r "$REQ" "$APP"
+    GOT=$(codesign -d -r- "$APP" 2>&1)
+    echo "$GOT" | grep -F 'fi.iki.kny.NewborgMacUtils' >/dev/null \
+      || { echo "error: designated requirement missing identifier" >&2; exit 1; }
+    echo "$GOT" | grep -F 'certificate leaf' >/dev/null \
+      || { echo "error: designated requirement missing certificate leaf" >&2; exit 1; }
+    echo "Signed with: $LOCAL_ID"
+    echo "Designated requirement: $REQ"
   else
     codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
     echo "Signed with: $SIGN_IDENTITY"

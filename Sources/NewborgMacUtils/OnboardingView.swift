@@ -29,10 +29,12 @@ struct OnboardingView: View {
             .padding(.horizontal, 30)
             Card {
                 PermissionRow(title: "Accessibility", detail: "Needed to move windows and show app menus.", granted: permissions.accessibility,
-                              action: { permissions.requestAccessibility() }, open: { permissions.openSettings(.accessibility) })
+                              action: { permissions.requestAccessibility() }, open: { permissions.openSettings(.accessibility) },
+                              clearStale: { permissions.clearStaleAccessibilityGrant() })
                 Divider()
                 PermissionRow(title: "Screen Recording", detail: "Only for window screenshots. You can allow it later.", granted: permissions.screenRecording,
-                              action: { permissions.requestScreenRecording() }, open: { permissions.openSettings(.screenRecording) })
+                              action: { permissions.requestScreenRecording() }, open: { permissions.openSettings(.screenRecording) },
+                              clearStale: { permissions.clearStaleScreenRecordingGrant() }, clearStaleTitle: "Reset & re-grant")
             }
             .padding(.horizontal, 30)
             Text("macOS asks you to allow each one in System Settings. Newborg never changes these settings itself.")

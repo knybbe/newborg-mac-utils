@@ -12,7 +12,7 @@ public enum CaptureError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .needsPermission: return "Allow Screen Recording for Newborg Mac Utils in System Settings to capture windows."
+        case .needsPermission: return "Allow Screen Recording for Newborg Mac Utils in System Settings to capture windows. If it is already listed but still fails, use Reset & re-grant in Settings, allow it again, and reopen the app."
         case .noWindow: return "Click the window you want to capture first."
         case .ambiguousWindow: return "Newborg couldn’t tell which window to capture. Click the window and try again."
         case .protectedWindow: return "This window can’t be captured. The app may protect its content."
@@ -30,7 +30,14 @@ public final class CaptureService {
     public func capture(windowID: CGWindowID) async throws -> CGImage {
         guard CGPreflightScreenCaptureAccess() else { throw CaptureError.needsPermission }
         if #available(macOS 14.0, *) {
-            if let img = try? await captureWithScreenCaptureKit(windowID: windowID) { return img }
+            do {
+                return try await captureWithScreenCaptureKit(windowID: windowID)
+            } catch let e as CaptureError {
+                throw e
+            } catch {
+                if let mapped = CaptureFailureMap.fromScreenCaptureKit(error) { throw mapped }
+                // Non-permission SCK failures still fall back to screencapture.
+            }
         }
         return try await captureWithCLI(windowID: windowID)
     }
@@ -65,7 +72,11 @@ public final class CaptureService {
             }
         }
         guard status == 0, let src = CGImageSourceCreateWithURL(tmp as CFURL, nil),
-              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { throw CaptureError.protectedWindow }
+              let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+            // A stale grant can trip the CLI even after a true preflight at the start of capture.
+            if !CGPreflightScreenCaptureAccess() { throw CaptureError.needsPermission }
+            throw CaptureError.protectedWindow
+        }
         return img
     }
 
@@ -80,6 +91,42 @@ public final class CaptureService {
         pb.setData(png, forType: .png)
         pb.setData(tiff, forType: .tiff)
         return true
+    }
+}
+
+/// Maps ScreenCaptureKit / Foundation errors onto `CaptureError`. Permission-shaped failures
+/// must not be reported as a “protected window”.
+enum CaptureFailureMap {
+    /// `SCStreamError.userDeclined` / `missingEntitlements` (negative codes).
+    static let permissionCodes: Set<Int> = [-3801, -3802]
+    /// `SCStreamError.missingWindow` / `missingDisplay` / `missingApplication`.
+    static let missingWindowCodes: Set<Int> = [-3804, -3805, -3806]
+
+    static func fromScreenCaptureKit(_ error: Error) -> CaptureError? {
+        if let c = error as? CaptureError { return c }
+        let ns = error as NSError
+        let text = (ns.localizedDescription + " " + (ns.localizedFailureReason ?? "")).lowercased()
+        let permissionHint = text.contains("denied") || text.contains("not authorized")
+            || text.contains("not permitted") || text.contains("tcc") || text.contains("permission")
+        let isSCK = ns.domain.contains("ScreenCaptureKit") || ns.domain.contains("SCStreamError")
+        if #available(macOS 14.0, *), isSCK || ns.domain == SCStreamError.errorDomain {
+            if let code = SCStreamError.Code(rawValue: ns.code) {
+                switch code {
+                case .userDeclined, .missingEntitlements: return .needsPermission
+                case .missingWindow, .missingDisplay, .missingApplication: return .noWindow
+                default: break
+                }
+            }
+        }
+        if isSCK {
+            if permissionCodes.contains(ns.code) || permissionHint { return .needsPermission }
+            if missingWindowCodes.contains(ns.code) || text.contains("no window") || text.contains("missing window") {
+                return .noWindow
+            }
+            return nil
+        }
+        if permissionHint { return .needsPermission }
+        return nil
     }
 }
 

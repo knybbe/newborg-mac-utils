@@ -96,7 +96,8 @@ struct GeneralSettings: View {
                           clearStale: { permissions.clearStaleAccessibilityGrant() })
             Divider()
             PermissionRow(title: "Screen Recording", detail: "Only for window screenshots. Nothing is saved or uploaded.", granted: permissions.screenRecording,
-                          action: { permissions.requestScreenRecording() }, open: { permissions.openSettings(.screenRecording) })
+                          action: { permissions.requestScreenRecording() }, open: { permissions.openSettings(.screenRecording) },
+                          clearStale: { permissions.clearStaleScreenRecordingGrant() }, clearStaleTitle: "Reset & re-grant")
         }
         Card {
             SectionTitle("Feedback", symbol: "speaker.wave.2")
@@ -112,6 +113,7 @@ struct PermissionRow: View {
     let action: () -> Void
     let open: () -> Void
     var clearStale: (() -> Void)? = nil
+    var clearStaleTitle: String = "Clear Stale Grant"
 
     var body: some View {
         HStack(alignment: .top) {
@@ -129,7 +131,7 @@ struct PermissionRow: View {
                         Button("Open Settings", action: open).buttonStyle(.borderless)
                     }
                     if let clearStale {
-                        Button("Clear Stale Grant", action: clearStale).buttonStyle(.borderless).font(.caption)
+                        Button(clearStaleTitle, action: clearStale).buttonStyle(.borderless).font(.caption)
                     }
                 }
             }

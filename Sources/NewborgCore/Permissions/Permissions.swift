@@ -3,7 +3,8 @@ import ApplicationServices
 import CoreGraphics
 
 /// Accessibility and Screen Recording status. Never resets TCC except via the explicit
-/// `clearStaleAccessibilityGrant()` action (bundle-id scoped). The user grants in System Settings.
+/// `clearStaleAccessibilityGrant()` / `clearStaleScreenRecordingGrant()` actions (bundle-id scoped).
+/// The user grants in System Settings.
 public final class Permissions: ObservableObject {
     public static let shared = Permissions()
     public static let accessibilityBundleId = "fi.iki.kny.NewborgMacUtils"
@@ -55,9 +56,32 @@ public final class Permissions: ObservableObject {
     /// Use when a leftover row from an earlier ad-hoc build blocks the new signature.
     @discardableResult
     public func clearStaleAccessibilityGrant() -> Bool {
+        let ok = resetTCC(service: "Accessibility")
+        openSettings(.accessibility)
+        refresh()
+        return ok
+    }
+
+    /// Clears only this app's Screen Recording grant (`tccutil reset ScreenCapture <bundle id>`),
+    /// then opens the Screen Recording pane. Use when toggling the switch in System Settings
+    /// does not restore capture after an update (stale or cdhash-adjacent TCC row).
+    /// The app cannot grant the permission itself; allow it in Settings and reopen the app if needed.
+    @discardableResult
+    public func clearStaleScreenRecordingGrant() -> Bool {
+        let ok = resetTCC(service: "ScreenCapture")
+        openSettings(.screenRecording)
+        refresh()
+        return ok
+    }
+
+    /// Bundle-id scoped `tccutil reset` only. Never called on launch or update — only from an
+    /// explicit user action. Unknown service names are rejected.
+    @discardableResult
+    func resetTCC(service: String) -> Bool {
+        guard Self.tccResetServices.contains(service) else { return false }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        proc.arguments = ["reset", "Accessibility", Self.accessibilityBundleId]
+        proc.arguments = ["reset", service, Self.accessibilityBundleId]
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
         do {
@@ -66,11 +90,10 @@ public final class Permissions: ObservableObject {
         } catch {
             return false
         }
-        let ok = proc.terminationStatus == 0
-        openSettings(.accessibility)
-        refresh()
-        return ok
+        return proc.terminationStatus == 0
     }
+
+    static let tccResetServices: Set<String> = ["Accessibility", "ScreenCapture"]
 
     public func requestScreenRecording() {
         if !CGRequestScreenCaptureAccess() { openSettings(.screenRecording) }
