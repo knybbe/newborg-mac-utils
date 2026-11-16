@@ -105,7 +105,11 @@ final class LayoutEditorController: NSObject, NSWindowDelegate {
 
     func close() {
         subs.removeAll()
-        window?.orderOut(nil)
+        // Never leave an overlay click-through, even after a cancelled or failed discard alert.
+        for w in overlayWindows {
+            w.ignoresMouseEvents = false
+            w.orderOut(nil)
+        }
         window = nil
         model = nil
         canvas = nil

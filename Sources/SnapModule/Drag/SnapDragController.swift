@@ -48,6 +48,8 @@ final class SnapDragController {
         window = nil; startFrame = nil; confirmed = false; selection = nil
         selector.reset()
         hideOverlay()
+        // Drag-only hooks never outlive the drag (cancel runs on Escape, mouse-up, stop and every new click).
+        PointerMonitor.shared.endDragMonitoring()
     }
 
     private var modifier: NSEvent.ModifierFlags { settings.settings.snapModifier.flag }
@@ -93,6 +95,8 @@ final class SnapDragController {
                     if f.size != start.size { self.window = nil; return } // a resize, not a move
                     if f.origin != start.origin {
                         self.confirmed = true
+                        // From here until cancel(), also watch mouse events the overlay may make local.
+                        PointerMonitor.shared.beginDragMonitoring()
                         self.update(at: p, modifiers: modifiers)
                     }
                 }

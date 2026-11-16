@@ -51,6 +51,18 @@ final class PointerEventPipelineTests: XCTestCase {
         XCTAssertEqual(kinds, [.dragged, .up, .flags, .down, .down])
     }
 
+    func testGlobalAndTapCopyDeliveredOnce() {
+        // During a drag the global monitor and the drag tap both see events sent to other apps.
+        var kinds: [PointerMonitor.Kind] = []
+        let p = PointerEventPipeline(sink: { kinds.append($0.kind) })
+        XCTAssertTrue(p.ingest(type: .leftMouseDragged, timestamp: 10, location: .zero, flags: 0, source: .global))
+        XCTAssertFalse(p.ingest(type: .leftMouseDragged, timestamp: 10, location: .zero, flags: 0, source: .tap))
+        XCTAssertTrue(p.ingest(type: .leftMouseUp, timestamp: 11, location: .zero, flags: 0, source: .tap))
+        XCTAssertFalse(p.ingest(type: .leftMouseUp, timestamp: 11, location: .zero, flags: 0, source: .global))
+        XCTAssertFalse(p.ingest(type: .leftMouseUp, timestamp: 11, location: .zero, flags: 0, source: .local))
+        XCTAssertEqual(kinds, [.dragged, .up])
+    }
+
     func testModifiersComeFromEventNotCache() {
         var live: NSEvent.ModifierFlags = []
         var last: PointerMonitor.Event?

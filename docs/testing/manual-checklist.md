@@ -20,6 +20,7 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 ## Snap
 - [ ] Create Layout on each screen; templates; split/merge; equal widths/heights (incl. remainder ≤ 1 px); delete; undo/redo; numeric X/Y/W/H; arrow nudge; Esc asks before discarding.
 - [ ] Edge drag snaps to other zones and to window edges underneath; ⌥ bypasses.
+- [ ] With Snap and Window Menu both on, open the menu bar popover and click every control (toggles, buttons, Settings): all respond; repeat after a Shift-drag.
 - [ ] Shift-drag a window: zones appear on the pointer's screen; boundary selects both, junction selects four; release Shift hides; press again restores; drop fills exactly; app minimum size shows a message.
 - [ ] Text selection, scrollbars and window resizing do not trigger snapping.
 - [ ] Copy to: only same-size/same-scaling screens listed; others show why.

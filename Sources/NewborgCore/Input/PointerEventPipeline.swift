@@ -1,8 +1,9 @@
 import AppKit
 
 /// The policy behind `PointerMonitor`, free of event taps and monitors so it can be soak-tested:
-/// maps raw events to `PointerMonitor.Event`s, re-enables a disabled tap, and drops the second copy
-/// of an event seen by both the tap and the local monitor. Main thread only; every step is O(1).
+/// maps raw events to `PointerMonitor.Event`s, re-enables a disabled drag-session tap, and drops the
+/// second copy of an event seen by more than one source (tap, local or global monitor). Main thread
+/// only; every step is O(1).
 final class PointerEventPipeline {
     enum Source { case tap, local, global }
 
@@ -16,8 +17,8 @@ final class PointerEventPipeline {
     var sink: (PointerMonitor.Event) -> Void
 
     private struct Key: Equatable { var kind: PointerMonitor.Kind; var timestamp: UInt64 }
-    /// Recently delivered events. Tap and local copies of one event arrive within a few events of
-    /// each other, so a small ring is enough.
+    /// Recently delivered events. Copies of one event from different sources arrive within a few
+    /// events of each other, so a small ring is enough.
     private var recent: [Key?]
     private var cursor = 0
 
