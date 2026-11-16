@@ -131,17 +131,22 @@ public final class AXWindow: Equatable {
 
     // MARK: Mutation
 
-    /// Applies origin and size once (position, size, position), then reads back the real result.
-    /// Returns the frame the app actually accepted, or nil if the window rejected the change.
+    /// Applies the frame as size, position, size, position (see `AXFrameWritePlan`), then reads back.
+    /// Size first: a tall window must already fit its (shorter) target before it moves, or the window
+    /// server clamps it against the display/Dock. Size again after the move: many apps restore or
+    /// ignore AXSize once AXPosition is written after it. If the read-back is still more than 1 pt off,
+    /// the same four writes run once more.
+    /// Returns the frame the app actually accepted (it may enforce a minimum size), or nil if unreadable.
     @discardableResult
     public func setFrame(_ r: CGRect) -> CGRect? {
         var origin = r.origin, size = r.size
         guard let pos = AXValueCreate(.cgPoint, &origin), let sz = AXValueCreate(.cgSize, &size) else { return nil }
-        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pos)
-        let sizeResult = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sz)
-        AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pos)
-        guard sizeResult == .success || sizeResult == .attributeUnsupported else { return frame }
-        return frame
+        return AXFrameWritePlan.apply(target: r, write: { w in
+            switch w {
+            case .size: _ = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sz)
+            case .position: _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pos)
+            }
+        }, read: { frame })
     }
 
     /// CG window number for capture, matched by owner pid and exact bounds. nil when ambiguous.

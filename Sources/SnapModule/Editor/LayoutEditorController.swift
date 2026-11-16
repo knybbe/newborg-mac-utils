@@ -61,6 +61,13 @@ final class LayoutEditorController: NSObject, NSWindowDelegate {
         self.canvas = canvas
     }
 
+    /// Every window the editor puts on screen (today one overlay, plus any child windows). The
+    /// discard alert is raised above, and makes click-through, all of them.
+    var overlayWindows: [NSWindow] {
+        guard let window else { return [] }
+        return [window] + (window.childWindows ?? [])
+    }
+
     func requestCancel() {
         guard let model else { return }
         if model.isDirty {
@@ -69,7 +76,13 @@ final class LayoutEditorController: NSObject, NSWindowDelegate {
             a.informativeText = "The last saved layout stays in place."
             a.addButton(withTitle: "Discard")
             a.addButton(withTitle: "Keep Editing")
-            guard a.runModal() == .alertFirstButtonReturn else { return }
+            // The editor sits at .statusBar, above a plain alert (.modalPanel); see OverlayAlert.
+            let response = OverlayAlert.runModal(a, above: overlayWindows, on: window?.screen)
+            guard response == .alertFirstButtonReturn else {
+                window?.makeKeyAndOrderFront(nil)
+                if let canvas { window?.makeFirstResponder(canvas) }
+                return
+            }
         }
         close()
     }
