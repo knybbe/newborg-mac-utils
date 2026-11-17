@@ -78,12 +78,23 @@ final class WindowTargetLogicTests: XCTestCase {
                        "Empty AX titles should take the CG window title")
     }
 
-    func testPickUsesTheOnlyAXWindow() {
+    func testPickUsesTheOnlyAXWindowWhenItDoesNotMatchFrontCG() {
+        // Other Space / slightly-off AX frame vs a different front CG window:
+        // still use the only real AX window so resize has a target.
         let only = axWindow(title: "nmu-019-resize-test.txt", frame: textEdit)
+        let other = CGRect(x: 10, y: 10, width: 800, height: 600)
         let pick = WindowTargetLogic.pick(focused: nil, main: nil, axWindows: [only],
-                                          cgWindows: [cg(3, frame: textEdit, title: "nmu-019-resize-test.txt", z: 0)])
+                                          cgWindows: [cg(3, frame: other, title: "other", z: 0)])
         XCTAssertEqual(pick?.source, .axOnlyWindow)
-        XCTAssertEqual(pick?.cgWindowID, 3)
+        XCTAssertEqual(pick?.title, "nmu-019-resize-test.txt")
+        XCTAssertNil(pick?.cgWindowID)
+    }
+
+    func testPickUsesTheOnlyAXWindowWhenThereIsNoCGWindow() {
+        let only = axWindow(title: "nmu-019-resize-test.txt", frame: textEdit)
+        let pick = WindowTargetLogic.pick(focused: nil, main: nil, axWindows: [only], cgWindows: [])
+        XCTAssertEqual(pick?.source, .axOnlyWindow)
+        XCTAssertEqual(pick?.frame, textEdit)
     }
 
     func testPickFallsBackToFrontCGWhenAXHasNoWindows() {
