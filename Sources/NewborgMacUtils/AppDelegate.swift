@@ -28,6 +28,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             quit: { NSApp.terminate(nil) }))
         if #available(macOS 13.0, *) { (popover.contentViewController as? NSHostingController<MenuBarView>)?.sizingOptions = [.preferredContentSize] }
         model.applyEnablement()
+        if let i = CommandLine.arguments.firstIndex(of: "--dump-windows") {
+            let path = CommandLine.arguments.indices.contains(i + 1)
+                ? CommandLine.arguments[i + 1]
+                : (NSHomeDirectory() + "/Library/Logs/newborg-window-dump.txt")
+            _ = WindowDiagnostics.write(to: path)
+        }
+        if let path = ProcessInfo.processInfo.environment["NEWBORG_DUMP_WINDOWS"], !path.isEmpty {
+            _ = WindowDiagnostics.write(to: path)
+        }
         if CommandLine.arguments.contains("--show-settings") {
             showSettingsGeometryProbeAndExit()
             return

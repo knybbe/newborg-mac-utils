@@ -86,7 +86,7 @@ public enum SystemSurface {
     }
 
     public static func shouldIgnore(_ snap: WindowSnapshot) -> Bool {
-        shouldIgnore(bundleIdentifier: snap.bundleIdentifier, windowLevel: snap.window.windowLevel)
+        shouldIgnore(bundleIdentifier: snap.bundleIdentifier, windowLevel: snap.window?.windowLevel)
     }
 
     /// A large, elevated, visible window from a transient session-overlay process
@@ -108,10 +108,16 @@ public enum SystemSurface {
         return true
     }
 
-    /// Whether a system overlay is currently covering the session (frontmost process or a large
-    /// elevated *visible* window). Used so Window Menu does not re-show a strip over the Apps grid.
+    /// Whether a system overlay is currently covering the session. Used so Window Menu does not
+    /// show a strip over the Apps grid. A locked session (loginwindow frontmost) counts; Control
+    /// Center becoming frontmost when the menu-bar extra is clicked does not.
     public static func isOverlayPresentOnScreen() -> Bool {
-        if let app = NSWorkspace.shared.frontmostApplication, isIgnored(app) { return true }
+        if let app = NSWorkspace.shared.frontmostApplication,
+           app.bundleIdentifier == "com.apple.loginwindow" { return true }
+        return hasVisibleSessionOverlayWindow()
+    }
+
+    public static func hasVisibleSessionOverlayWindow() -> Bool {
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
             return false
         }

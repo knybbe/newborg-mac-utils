@@ -89,7 +89,9 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
 
     func update(for snap: WindowSnapshot?) {
         guard !menuOpen else { return }
-        guard let snap, !snap.isFullScreen, snap.frame.width > 120, !SystemSurface.shouldIgnore(snap) else {
+        if SystemSurface.hasVisibleSessionOverlayWindow() { hide(); return }
+        guard let snap, snap.window != nil, !snap.isFullScreen, snap.frame.width > 120,
+              !SystemSurface.shouldIgnore(snap) else {
             hide(); snapshot = nil; return
         }
         let appChanged = snapshot?.pid != snap.pid
@@ -228,7 +230,7 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
     private func layoutAndShow() {
         guard let snap = snapshot else { return }
         let p = makePanel()
-        let lights = snap.window.trafficLightsFrame ?? snap.window.zoomButtonFrame
+        let lights = snap.window?.trafficLightsFrame ?? snap.window?.zoomButtonFrame
         let screen = DisplayInventory.display(containing: CGPoint(x: snap.frame.midX, y: snap.frame.minY + 10))?.geometry.logicalFrame ?? .zero
         let r: CGRect?
         if expanded {

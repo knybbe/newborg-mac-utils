@@ -40,11 +40,11 @@ public final class ScreenshotModule: ObservableObject, AppModule {
     }
 
     private func current() -> AXWindow? {
-        guard let t = target, t.window.isAlive else {
+        guard let t = target, let w = t.window, w.isAlive, (w.frame ?? t.frame).width > 0 else {
             lastMessage = "Click the window you want to resize first."
             return nil
         }
-        return t.window
+        return w
     }
 
     public func resize(to ratio: AspectRatio) {
@@ -75,13 +75,13 @@ public final class ScreenshotModule: ObservableObject, AppModule {
 
     @MainActor
     public func captureToClipboard() async {
-        guard let t = target, t.window.isAlive else { lastMessage = CaptureError.noWindow.errorDescription; return }
+        guard let t = target, t.frame.width > 0 else { lastMessage = CaptureError.noWindow.errorDescription; return }
         guard Permissions.shared.screenRecording || CGPreflightScreenCaptureAccess() else {
             lastMessage = CaptureError.needsPermission.errorDescription
             Permissions.shared.requestScreenRecording()
             return
         }
-        guard let wid = t.window.cgWindowID else { lastMessage = CaptureError.ambiguousWindow.errorDescription; return }
+        guard let wid = t.cgWindowID ?? t.window?.cgWindowID else { lastMessage = CaptureError.ambiguousWindow.errorDescription; return }
         isCapturing = true
         defer { isCapturing = false }
         do {

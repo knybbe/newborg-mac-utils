@@ -25,13 +25,47 @@ public final class AXWindow: Equatable {
         return app
     }
 
-    /// The focused (or main) window of an app. No "first window" fallback: ambiguity must not pick another window.
+    /// The focused window of an app, if it is a real `AXWindow` with a frame.
+    /// Some apps (and some Accessibility answers) return the application element here; that is ignored.
     public static func focused(pid: pid_t) -> AXWindow? {
+        usableWindow(from: application(pid), attribute: kAXFocusedWindowAttribute as String, pid: pid)
+    }
+
+    /// The main window of an app, if it is a real `AXWindow` with a frame.
+    public static func main(pid: pid_t) -> AXWindow? {
+        usableWindow(from: application(pid), attribute: kAXMainWindowAttribute as String, pid: pid)
+    }
+
+    /// Every real `AXWindow` in `kAXWindows`. Application / menu-bar placeholders are dropped.
+    public static func windows(pid: pid_t) -> [AXWindow] {
         let app = application(pid)
-        for attr in [kAXFocusedWindowAttribute, kAXMainWindowAttribute] {
-            if let w: AXUIElement = copy(app, attr) { return AXWindow(element: w, pid: pid) }
+        return axElements(from: app, attribute: kAXWindowsAttribute as String)
+            .map { AXWindow(element: $0, pid: pid) }
+            .filter { $0.role == (kAXWindowRole as String) && $0.frame != nil }
+    }
+
+    private static func usableWindow(from app: AXUIElement, attribute: String, pid: pid_t) -> AXWindow? {
+        guard let el: AXUIElement = copy(app, attribute) else { return nil }
+        let w = AXWindow(element: el, pid: pid)
+        guard w.role == (kAXWindowRole as String), let f = w.frame, f.width >= 50, f.height >= 50 else { return nil }
+        return w
+    }
+
+    /// CFArray of `AXUIElement` at `attribute`, using a pointer walk so the Swift overlay cannot
+    /// collapse every entry onto the application element.
+    static func axElements(from el: AXUIElement, attribute: String) -> [AXUIElement] {
+        var raw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, attribute as CFString, &raw) == .success,
+              let raw, CFGetTypeID(raw) == CFArrayGetTypeID() else { return [] }
+        let array = unsafeBitCast(raw, to: CFArray.self)
+        var out: [AXUIElement] = []
+        for i in 0..<CFArrayGetCount(array) {
+            guard let ptr = CFArrayGetValueAtIndex(array, i) else { continue }
+            let item = Unmanaged<AXUIElement>.fromOpaque(ptr).takeUnretainedValue()
+            guard CFGetTypeID(item) == AXUIElementGetTypeID() else { continue }
+            out.append(item)
         }
-        return nil
+        return out
     }
 
     /// The window under a global (top-left) point.

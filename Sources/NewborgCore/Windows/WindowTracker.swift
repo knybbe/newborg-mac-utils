@@ -55,10 +55,12 @@ public final class WindowTracker: ObservableObject {
 
     private func activated(_ app: NSRunningApplication) {
         guard app.processIdentifier != getpid() else { return }
-        // Apps grid / Dock / Spotlight / etc. must not become the focused target, and must not
-        // trigger a Window Menu `orderFrontRegardless` — that dismisses the overlay.
+        // Remember the last normal app. Control Center / Dock / our menu-bar popover must not
+        // steal the Screenshot target. A locked session (loginwindow) still clears it.
+        // Visible session overlays (Apps grid, Spotlight, …) hide the Window Menu strip
+        // separately; they do not wipe lastApp.
         if SystemSurface.isIgnored(app) {
-            hideFocused()
+            if app.bundleIdentifier == "com.apple.loginwindow" { hideFocused() }
             return
         }
         lastApp = app
@@ -117,15 +119,11 @@ public final class WindowTracker: ObservableObject {
             hideFocused()
             return
         }
-        if SystemSurface.isIgnored(app) || SystemSurface.isOverlayPresentOnScreen() {
+        if SystemSurface.isIgnored(app) {
             hideFocused()
             return
         }
-        let snap = AXWindow.focused(pid: app.processIdentifier).map { WindowSnapshot(window: $0, app: app) }
-        if let snap, SystemSurface.shouldIgnore(snap) {
-            hideFocused()
-            return
-        }
+        let snap = WindowTargetResolver.snapshot(app: app)
         if snap != focused { focused = snap }
         changes.send(snap)
     }

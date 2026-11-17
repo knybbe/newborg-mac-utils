@@ -5,6 +5,7 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 ## Screenshot
 - [ ] Focus a Finder/Safari window, open the menu bar popover: the card shows that app, title and size in points.
 - [ ] The target card names the focused window (not “No window selected”), even while loginwindow shield windows or a dismissed Spotlight window exist in the window list.
+- [ ] Switch between several apps (TextEdit, Terminal, Safari, Edge or Chrome with more than one window, an Electron app such as Cursor if present): the card follows the front window of the last app you clicked, including after reopening the menu-bar popover. Resize and Copy Window Screenshot apply to that window.
 - [ ] 16:9 with "keep width" and "keep height"; a 40:9 that overflows the screen scales down and moves left/up. The window actually changes size, and the status line reports the new points size.
 - [ ] Exact 1920 × 1080; custom size Apply.
 - [ ] Copy Window Screenshot: paste into Preview → no shadow, pixel size matches the message.
