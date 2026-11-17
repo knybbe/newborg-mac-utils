@@ -4,7 +4,8 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 
 ## Screenshot
 - [ ] Focus a Finder/Safari window, open the menu bar popover: the card shows that app, title and size in points.
-- [ ] 16:9 with "keep width" and "keep height"; a 40:9 that overflows the screen scales down and moves left/up.
+- [ ] The target card names the focused window (not “No window selected”), even while loginwindow shield windows or a dismissed Spotlight window exist in the window list.
+- [ ] 16:9 with "keep width" and "keep height"; a 40:9 that overflows the screen scales down and moves left/up. The window actually changes size, and the status line reports the new points size.
 - [ ] Exact 1920 × 1080; custom size Apply.
 - [ ] Copy Window Screenshot: paste into Preview → no shadow, pixel size matches the message.
 - [ ] Without Screen Recording: friendly message + Settings opens; nothing put on the clipboard.

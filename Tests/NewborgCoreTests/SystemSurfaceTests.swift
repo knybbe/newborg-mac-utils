@@ -86,4 +86,39 @@ final class SystemSurfaceTests: XCTestCase {
         XCTAssertFalse(SystemSurface.isLikelyOverlayWindow(
             bundleIdentifier: nil, windowLevel: 20, width: 800, height: 600))
     }
+
+    func testLoginwindowShieldsAreNotSessionOverlays() {
+        // Always present on-screen at layer ~2000 even when a normal app is frontmost.
+        // Counting these as overlays made Screenshot resize lose its target in 0.1.8.
+        XCTAssertTrue(SystemSurface.isIgnored(bundleIdentifier: "com.apple.loginwindow"))
+        XCTAssertFalse(SystemSurface.isSessionOverlay(bundleIdentifier: "com.apple.loginwindow"))
+        XCTAssertFalse(SystemSurface.isLikelyOverlayWindow(
+            bundleIdentifier: "com.apple.loginwindow", windowLevel: 2000, width: 3840, height: 2160, alpha: 1))
+        XCTAssertFalse(SystemSurface.isLikelyOverlayWindow(
+            bundleIdentifier: "com.apple.loginwindow", windowLevel: 2001, width: 30000, height: 30000, alpha: 1))
+        XCTAssertFalse(SystemSurface.isLikelyOverlayWindow(
+            bundleIdentifier: "com.apple.UserNotificationCenter", windowLevel: 8, width: 800, height: 600, alpha: 1))
+        XCTAssertFalse(SystemSurface.isLikelyOverlayWindow(
+            bundleIdentifier: "com.apple.systemuiserver", windowLevel: 25, width: 800, height: 600, alpha: 1))
+        XCTAssertFalse(SystemSurface.isLikelyOverlayWindow(
+            bundleIdentifier: "com.apple.OSDUIHelper", windowLevel: 25, width: 800, height: 600, alpha: 1))
+    }
+
+    func testInvisibleSpotlightWindowIsNotASessionOverlay() {
+        // Dismissed Spotlight remains in CGWindowList(.optionOnScreenOnly) at alpha 0.
+        XCTAssertTrue(SystemSurface.isSessionOverlay(bundleIdentifier: "com.apple.Spotlight"))
+        XCTAssertFalse(SystemSurface.isLikelyOverlayWindow(
+            bundleIdentifier: "com.apple.Spotlight", windowLevel: 23, width: 924, height: 802, alpha: 0))
+        XCTAssertFalse(SystemSurface.isLikelyOverlayWindow(
+            bundleIdentifier: "com.apple.Spotlight", windowLevel: 23, width: 924, height: 802, alpha: 0.009))
+        XCTAssertTrue(SystemSurface.isLikelyOverlayWindow(
+            bundleIdentifier: "com.apple.Spotlight", windowLevel: 23, width: 924, height: 802, alpha: 1))
+        XCTAssertTrue(SystemSurface.isLikelyOverlayWindow(
+            bundleIdentifier: "com.apple.apps.launcher", windowLevel: 20, width: 1512, height: 982, alpha: 1))
+    }
+
+    func testSessionOverlaySetIsASubsetOfIgnoredBundles() {
+        XCTAssertTrue(SystemSurface.sessionOverlayBundleIdentifiers.isSubset(of: SystemSurface.bundleIdentifiers))
+        XCTAssertFalse(SystemSurface.sessionOverlayBundleIdentifiers.contains("com.apple.loginwindow"))
+    }
 }
