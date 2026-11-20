@@ -1,22 +1,24 @@
 import AppKit
 import NewborgCore
+import os
 
 /// Modifier-drag snapping. Listens (never consumes) to pointer events, confirms that a window is
 /// really being moved by watching its AX origin, previews the zone union under the pointer and
 /// commits exactly that rectangle on mouse-up while the modifier is still held.
+/// Session flags live in `SnapDragSession`; `PointerMonitor`'s watchdog resets a stuck session.
 final class SnapDragController {
     private let store: LayoutStore
     private let settings: SettingsStore
     private var token: UUID?
+    private var healthObserver: NSObjectProtocol?
     private let axQueue = DispatchQueue(label: "fi.iki.kny.NewborgMacUtils.snap-ax", qos: .userInteractive)
+    private let log = Logger(subsystem: "fi.iki.kny.NewborgMacUtils", category: "snap")
+    private let clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     // Session state (main thread).
-    private var generation = 0
+    private var session = SnapDragSession()
     private var window: AXWindow?
     private var startFrame: CGRect?
-    private var confirmed = false
-    private var readInFlight = false
-    private var lastRead = Date.distantPast
     private var overlay: SnapOverlayWindow?
     private var overlayDisplayId: CGDirectDisplayID?
     private var display: DisplayInfo?
@@ -35,17 +37,23 @@ final class SnapDragController {
     func start() {
         guard token == nil else { return }
         token = PointerMonitor.shared.subscribe { [weak self] in self?.handle($0) }
+        healthObserver = NotificationCenter.default.addObserver(
+            forName: PointerMonitor.healthCheckNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.healthCheck()
+        }
     }
 
     func stop() {
         PointerMonitor.shared.unsubscribe(token)
         token = nil
+        if let healthObserver { NotificationCenter.default.removeObserver(healthObserver) }
+        healthObserver = nil
         cancel()
     }
 
     func cancel() {
-        generation += 1
-        window = nil; startFrame = nil; confirmed = false; selection = nil
+        session.cancel()
+        window = nil; startFrame = nil; selection = nil
         selector.reset()
         hideOverlay()
         // Drag-only hooks never outlive the drag (cancel runs on Escape, mouse-up, stop and every new click).
@@ -64,14 +72,22 @@ final class SnapDragController {
         }
     }
 
+    /// Drops a session the watchdog finds stale (missed mouse-up, or absurdly old).
+    private func healthCheck() {
+        let down = CGEventSource.buttonState(.combinedSessionState, button: .left)
+        guard let reason = session.stuckReason(now: clock(), leftButtonDown: down) else { return }
+        log.notice("Stuck snap state reset (reason: \(reason.rawValue, privacy: .public))")
+        cancel()
+    }
+
     private func begin(at p: CGPoint) {
         cancel()
         guard AXIsProcessTrusted() else { return }
-        let gen = generation
+        let gen = session.begin(now: clock())
         axQueue.async { [weak self] in
             guard let w = AXWindow.at(p), w.isSnappable, let f = w.frame else { return }
             DispatchQueue.main.async {
-                guard let self, self.generation == gen else { return }
+                guard let self, self.session.windowResolved(gen: gen) else { return }
                 self.window = w
                 self.startFrame = f
             }
@@ -79,35 +95,32 @@ final class SnapDragController {
     }
 
     private func dragged(to p: CGPoint, modifiers: NSEvent.ModifierFlags) {
+        let now = clock()
+        session.noteActivity(now: now)
         guard let w = window, let start = startFrame else { return }
-        if !confirmed {
-            // Confirm a move (origin changes, size does not), at most ~30 AX reads per second.
-            guard !readInFlight, Date().timeIntervalSince(lastRead) > 0.033 else { return }
-            readInFlight = true
-            lastRead = Date()
-            let gen = generation
-            axQueue.async { [weak self] in
-                let f = w.frame
-                DispatchQueue.main.async {
-                    guard let self, self.generation == gen else { return }
-                    self.readInFlight = false
-                    guard let f else { self.cancel(); return }
-                    if f.size != start.size { self.window = nil; return } // a resize, not a move
-                    if f.origin != start.origin {
-                        self.confirmed = true
-                        // From here until cancel(), also watch mouse events the overlay may make local.
-                        PointerMonitor.shared.beginDragMonitoring()
-                        self.update(at: p, modifiers: modifiers)
-                    }
+        if session.isConfirmed { update(at: p, modifiers: modifiers); return }
+        // Confirm a move (origin changes, size does not), at most ~30 AX reads per second.
+        guard let ticket = session.shouldStartRead(now: now) else { return }
+        if ticket.replacesLostRead { log.notice("Lost AX read (reason: timeout); starting a new one") }
+        axQueue.async { [weak self] in
+            let f = w.frame
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch self.session.readCompleted(ticket: ticket, outcome: SnapDragSession.outcome(start: start, current: f)) {
+                case .ignored, .none: break
+                case .dropWindow: self.window = nil; self.startFrame = nil // a resize, not a move
+                case .cancel: self.cancel()
+                case .confirm:
+                    // From here until cancel(), also watch mouse events the overlay may make local.
+                    PointerMonitor.shared.beginDragMonitoring()
+                    self.update(at: p, modifiers: modifiers)
                 }
             }
-            return
         }
-        update(at: p, modifiers: modifiers)
     }
 
     private func modifiersChanged(_ m: NSEvent.ModifierFlags, at p: CGPoint) {
-        guard confirmed else { return }
+        guard session.isConfirmed else { return }
         update(at: p, modifiers: m)
     }
 
@@ -144,7 +157,7 @@ final class SnapDragController {
 
     private func finish(at p: CGPoint, modifiers: NSEvent.ModifierFlags) {
         defer { cancel() }
-        guard confirmed, modifiers.contains(modifier), let w = window, let sel = selection, let d = display else { return }
+        guard session.isConfirmed, modifiers.contains(modifier), let w = window, let sel = selection, let d = display else { return }
         let target = d.geometry.globalRect(for: sel.rect)
         // Let the window server finish the drag, then apply once and read back.
         axQueue.asyncAfter(deadline: .now() + 0.05) { [weak self] in

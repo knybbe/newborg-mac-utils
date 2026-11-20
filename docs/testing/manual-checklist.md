@@ -28,6 +28,9 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 - [ ] With Snap and Window Menu both on, open the menu bar popover and click every control (toggles, buttons, Settings): all respond; repeat after a Shift-drag.
 - [ ] Shift-drag a window: zones appear on the pointer's screen; boundary selects both, junction selects four; release Shift hides; press again restores; drop fills exactly; app minimum size shows a message.
 - [ ] Text selection, scrollbars and window resizing do not trigger snapping.
+- [ ] Shift-drag a window a few pixels and release at once, 20× in a row (also on a slow app); then a normal Shift-drag still shows zones and snaps.
+- [ ] After sleep/wake, and after lock/unlock (or a fast user switch), Shift-drag still snaps without restarting the app.
+- [ ] `log show --last 1d --predicate 'subsystem == "fi.iki.kny.NewborgMacUtils"'` shows recovery lines when they happen (e.g. "Pointer monitors reinstalled (reason: wake)", "Stuck snap state reset", "Drag tap re-enabled") and nothing per event.
 - [ ] Copy to: only same-size/same-scaling screens listed; others show why.
 - [ ] Two identical 42" 4K monitors share one layout.
 
