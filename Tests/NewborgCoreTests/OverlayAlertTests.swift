@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class OverlayAlertTests: XCTestCase {
     private final class FakeWindow: MouseEventIgnoring {
         var ignoresMouseEvents: Bool

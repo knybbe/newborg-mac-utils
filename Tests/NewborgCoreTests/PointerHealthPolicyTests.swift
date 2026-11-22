@@ -2,6 +2,7 @@ import XCTest
 @testable import NewborgCore
 
 /// The idle watchdog reinstalls the monitors only when the system saw modifier changes we did not.
+@MainActor
 final class PointerHealthPolicyTests: XCTestCase {
     let never: TimeInterval = .greatestFiniteMagnitude
 

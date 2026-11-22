@@ -4,7 +4,7 @@ import Foundation
 import CoreGraphics
 
 /// Represents a fixed dimension preset (e.g. 1920x1080, 1280x720).
-public struct WindowSizePreset: Identifiable, Hashable, Codable {
+public struct WindowSizePreset: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public let name: String
     public let width: CGFloat

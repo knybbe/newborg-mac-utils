@@ -24,7 +24,8 @@ public enum CaptureError: Error, Equatable, LocalizedError {
 
 /// Tight, shadow-free capture of one window to the clipboard (PNG + TIFF).
 /// ScreenCaptureKit on macOS 14+, `screencapture -l` (async, time-bounded) as fallback.
-public final class CaptureService {
+/// Stateless, so `Sendable`: the async capture runs off the main actor.
+public final class CaptureService: Sendable {
     public init() {}
 
     public func capture(windowID: CGWindowID) async throws -> CGImage {
@@ -61,14 +62,15 @@ public final class CaptureService {
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("newborg-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: tmp) }
         let status: Int32 = try await withCheckedThrowingContinuation { cont in
-            let p = Process()
+            let box = ProcessBox()
+            let p = box.process
             p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             p.arguments = ["-x", "-o", "-t", "png", "-l", String(windowID), tmp.path]
             let once = ResumeOnce(cont)
             p.terminationHandler = { once.resume(.success($0.terminationStatus)) }
             do { try p.run() } catch { once.resume(.failure(CaptureError.failed)); return }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                if p.isRunning { p.terminate(); once.resume(.failure(CaptureError.timedOut)) }
+                if box.process.isRunning { box.process.terminate(); once.resume(.failure(CaptureError.timedOut)) }
             }
         }
         guard status == 0, let src = CGImageSourceCreateWithURL(tmp as CFURL, nil),
@@ -81,7 +83,7 @@ public final class CaptureService {
     }
 
     /// Encodes first, then replaces the clipboard only when encoding succeeded.
-    @discardableResult
+    @MainActor @discardableResult
     public static func copyToClipboard(_ image: CGImage) -> Bool {
         let rep = NSBitmapImageRep(cgImage: image)
         guard let png = rep.representation(using: .png, properties: [:]),
@@ -133,15 +135,22 @@ enum CaptureFailureMap {
 }
 
 /// Resumes a continuation exactly once from whichever of several callbacks fires first.
-final class ResumeOnce<T>: @unchecked Sendable {
+/// `@unchecked Sendable`: the only mutable state, `cont`, is guarded by `lock`.
+final class ResumeOnce<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var cont: CheckedContinuation<T, Error>?
     init(_ c: CheckedContinuation<T, Error>) { cont = c }
-    func resume(_ r: Result<T, Error>) {
+    func resume(_ r: sending Result<T, Error>) {
         lock.lock()
         let c = cont
         cont = nil
         lock.unlock()
         c?.resume(with: r)
     }
+}
+
+/// Lets the timeout block reach the `Process`. `@unchecked Sendable`: `isRunning` and
+/// `terminate()` are safe to call from any thread, and the reference never changes.
+final class ProcessBox: @unchecked Sendable {
+    let process = Process()
 }

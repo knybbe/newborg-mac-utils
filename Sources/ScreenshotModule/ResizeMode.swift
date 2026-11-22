@@ -3,7 +3,7 @@
 import Foundation
 
 /// Defines which dimension should be locked/preserved when applying an aspect ratio resize.
-public enum DimensionPreservation: String, CaseIterable, Identifiable, Codable {
+public enum DimensionPreservation: String, CaseIterable, Identifiable, Codable, Sendable {
     case preserveWidth = "Preserve Width"
     case preserveHeight = "Preserve Height"
 

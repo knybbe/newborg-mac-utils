@@ -31,7 +31,7 @@ public enum ShortcutFormatter {
 }
 
 /// Value snapshot of one menu item, independent of AX, so menu building is testable.
-public struct MenuNode: Equatable {
+public struct MenuNode: Equatable, Sendable {
     public var title: String
     public var isEnabled: Bool
     public var isChecked: Bool
@@ -48,6 +48,7 @@ public struct MenuNode: Equatable {
     public var isSeparator: Bool { title.isEmpty && !hasSubmenu }
 
     /// Builds the native item (without action/target, which the reader attaches).
+    @MainActor
     public func makeItem() -> NSMenuItem {
         if isSeparator { return .separator() }
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")

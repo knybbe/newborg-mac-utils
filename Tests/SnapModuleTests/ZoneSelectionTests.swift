@@ -2,6 +2,7 @@ import XCTest
 import NewborgCore
 @testable import SnapModule
 
+@MainActor
 final class ZoneSelectionTests: XCTestCase {
     // 2 x 2 grid of 200 x 100 zones on a 400 x 200 canvas.
     let grid = [

@@ -336,6 +336,14 @@ struct AboutSettings: View {
             }
             if let result { UpdateResultView(result: result) }
         }
+        Card {
+            SectionTitle("Diagnostics", symbol: "stethoscope")
+            Button("Open Logs Folder") {
+                if let dir = DiagnosticsLog.shared.ensureDirectory() { NSWorkspace.shared.open(dir) }
+            }
+            Text("Crash and hang reports stay on this Mac.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }
 

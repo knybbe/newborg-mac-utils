@@ -1,7 +1,7 @@
 import CoreGraphics
 
 /// One AX attribute write made while applying a frame.
-public enum AXFrameWrite: Equatable {
+public enum AXFrameWrite: Equatable, Sendable {
     case size, position
 }
 

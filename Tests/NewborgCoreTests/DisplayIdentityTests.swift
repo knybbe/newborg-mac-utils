@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class DisplayIdentityTests: XCTestCase {
     func key(_ v: UInt32 = 1, _ p: UInt32 = 2, px: (Int, Int) = (3840, 2160), pt: (Int, Int) = (3840, 2160), rot: Int = 0) -> DisplayLayoutKey {
         DisplayLayoutKey(vendorId: v, productId: p, pixelWidth: px.0, pixelHeight: px.1,

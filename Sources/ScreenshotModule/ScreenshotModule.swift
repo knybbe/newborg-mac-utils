@@ -5,6 +5,10 @@ import NewborgCore
 
 /// Resize the focused window to exact sizes or aspect ratios and capture it to the clipboard.
 /// Sizes here are logical points (what macOS calls window size), not snap-layout pixels.
+///
+/// Not a `SupervisedHook`: capture is one-shot ScreenCaptureKit / `screencapture` (no persistent
+/// `SCStream`), and the focused-window observer it relies on is `WindowTracker`, which is supervised.
+@MainActor
 public final class ScreenshotModule: ObservableObject, AppModule {
     public let id = "screenshot"
     public let title = "Screenshot"
@@ -73,7 +77,6 @@ public final class ScreenshotModule: ObservableObject, AppModule {
         WindowTracker.shared.scheduleRefresh()
     }
 
-    @MainActor
     public func captureToClipboard() async {
         guard let t = target, t.frame.width > 0 else { lastMessage = CaptureError.noWindow.errorDescription; return }
         guard Permissions.shared.screenRecording || CGPreflightScreenCaptureAccess() else {

@@ -4,7 +4,7 @@ import os
 /// Which hooks `PointerMonitor` installs in each state. Pure data so tests can check it without
 /// AppKit UI. Idle hooks must leave clicks in Newborg's own UI (the status-item popover, menus,
 /// settings) untouched: no event tap and no local mouse monitor.
-struct PointerHookPlan: Equatable {
+struct PointerHookPlan: Equatable, Sendable {
     /// Events delivered to other apps.
     var globalMonitor: NSEvent.EventTypeMask
     /// Events delivered to Newborg's own windows.
@@ -44,26 +44,29 @@ struct PointerHookPlan: Equatable {
 /// case it went silent. `PointerEventPipeline` drops copies seen by more than one source.
 /// Handlers run on the main queue, never inside a monitor or tap callback.
 ///
-/// Watchdog (only while subscribed): every ~5 s, and at once on wake, session switch and screen
-/// changes, the idle monitors are reinstalled if the system saw modifier changes that we did not (`PointerHealthPolicy`), or unconditionally after wake/session/screen notifications; a
-/// drag tap is re-enabled or recreated; then `healthCheckNotification` is posted so subscribers can
-/// drop stuck state. No extra hooks are added in idle.
-public final class PointerMonitor {
+/// Self-healing (only while subscribed) runs through `HookSupervisor`: every ~5 s, and at once on
+/// wake, session switch and screen changes, the idle monitors are reinstalled if the system saw
+/// modifier changes that we did not (`PointerHealthPolicy`), or unconditionally after
+/// wake/session/screen notifications; a drag tap is re-enabled or recreated; then
+/// `healthCheckNotification` is posted so subscribers can drop stuck state. No extra hooks are
+/// added in idle.
+@MainActor
+public final class PointerMonitor: SupervisedHook {
     public static let shared = PointerMonitor()
 
-    /// Posted on the main thread after each watchdog check.
-    public static let healthCheckNotification = Notification.Name("fi.iki.kny.NewborgMacUtils.PointerMonitor.healthCheck")
+    /// Posted on the main thread after each supervisor pass while subscribed.
+    nonisolated public static let healthCheckNotification = Notification.Name("fi.iki.kny.NewborgMacUtils.PointerMonitor.healthCheck")
 
-    public enum Kind { case down, dragged, up, flags, escape }
+    public enum Kind: Sendable { case down, dragged, up, flags, escape }
 
-    public struct Event {
+    public struct Event: Sendable {
         public var kind: Kind
         /// Global logical point, top-left origin (AX/CG space).
         public var location: CGPoint
         public var modifiers: NSEvent.ModifierFlags
     }
 
-    public typealias Handler = (Event) -> Void
+    public typealias Handler = @MainActor (Event) -> Void
     private var handlers: [UUID: Handler] = [:]
     private var globalMonitor: Any?
     private var localMonitor: Any?
@@ -72,14 +75,14 @@ public final class PointerMonitor {
     private var tapSource: CFRunLoopSource?
     private let log = Logger(subsystem: "fi.iki.kny.NewborgMacUtils", category: "input")
 
-    // Watchdog state (main thread; monotonic seconds).
-    private var healthTimer: Timer?
-    private var healthObservers: [(NotificationCenter, NSObjectProtocol)] = []
+    // Health state (monotonic seconds).
+    private var hookToken: HookToken?
     private var lastFlagsSeen: TimeInterval?
     private var globalInstalledAt: TimeInterval = 0
     private static func now() -> TimeInterval { ProcessInfo.processInfo.systemUptime }
     private lazy var pipeline = PointerEventPipeline(
         reenableTap: { [weak self] in self?.reenableTap() },
+        currentLocation: { PointerMonitor.globalTopLeft() },
         sink: { [weak self] e in self?.deliver(e) })
 
     private init() {}
@@ -113,7 +116,7 @@ public final class PointerMonitor {
     // MARK: Drag session
 
     /// Adds the drag-only hooks (local mouse monitor, listen-only tap) and reinstalls the global
-    /// monitor once. No-op without subscribers or when already active. Main thread.
+    /// monitor once. No-op without subscribers or when already active.
     public func beginDragMonitoring() {
         guard !handlers.isEmpty, !isDragMonitoring else { return }
         isDragMonitoring = true
@@ -126,11 +129,11 @@ public final class PointerMonitor {
                 return e
             }
         }
-        // A global monitor can go silent; replace it once per drag (the watchdog covers idle).
+        // A global monitor can go silent; replace it once per drag (the supervisor covers idle).
         installGlobalMonitor(p.globalMonitor)
     }
 
-    /// Removes the drag-only hooks. Idempotent; safe to call at any time. Main thread.
+    /// Removes the drag-only hooks. Idempotent; safe to call at any time.
     public func endDragMonitoring() {
         guard isDragMonitoring else { return }
         isDragMonitoring = false
@@ -143,7 +146,7 @@ public final class PointerMonitor {
 
     private func install() {
         installIdleMonitors()
-        startWatchdog()
+        hookToken = HookSupervisor.shared.register(self)
         log.info("Pointer monitor installed")
     }
 
@@ -194,7 +197,8 @@ public final class PointerMonitor {
     }
 
     private func uninstall() {
-        stopWatchdog()
+        HookSupervisor.shared.unregister(hookToken)
+        hookToken = nil
         endDragMonitoring()
         removeTap() // in case a tap somehow outlived the drag flag
         for m in [globalMonitor, localMonitor, dragLocalMonitor].compactMap({ $0 }) { NSEvent.removeMonitor(m) }
@@ -208,53 +212,38 @@ public final class PointerMonitor {
         CGEvent.tapEnable(tap: tap, enable: true)
     }
 
-    // MARK: Watchdog (main thread)
+    // MARK: SupervisedHook
 
-    private func startWatchdog() {
-        guard healthTimer == nil else { return }
-        let t = Timer(timeInterval: PointerHealthPolicy.checkInterval, repeats: true) { [weak self] _ in
-            self?.healthCheck(nil)
-        }
-        t.tolerance = PointerHealthPolicy.checkTolerance
-        RunLoop.main.add(t, forMode: .common)
-        healthTimer = t
+    public var hookName: String { "pointer-monitor" }
 
-        let ws = NSWorkspace.shared.notificationCenter
-        let nc = NotificationCenter.default
-        let watched: [(NotificationCenter, Notification.Name, PointerHealthPolicy.Reason)] = [
-            (ws, NSWorkspace.didWakeNotification, .wake),
-            (ws, NSWorkspace.screensDidWakeNotification, .wake),
-            (ws, NSWorkspace.sessionDidBecomeActiveNotification, .session),
-            (nc, NSApplication.didChangeScreenParametersNotification, .screens),
-        ]
-        for (center, name, reason) in watched {
-            let o = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                self?.healthCheck(reason)
-            }
-            healthObservers.append((center, o))
+    /// Timer passes ask `PointerHealthPolicy`; wake, session and screen notifications always
+    /// reinstall the idle monitors (as the 0.1.11 watchdog did).
+    public func checkHealth(_ trigger: HookTrigger) -> HookHealth {
+        guard !handlers.isEmpty else { return .healthy }
+        let reason: PointerHealthPolicy.Reason?
+        switch trigger {
+        case .wake, .screensWake: reason = .wake
+        case .session: reason = .session
+        case .screens: reason = .screens
+        case .timer:
+            reason = PointerHealthPolicy.needsReinstall(
+                now: Self.now(), ourLastFlags: lastFlagsSeen,
+                systemSinceFlags: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .flagsChanged),
+                installedAt: globalInstalledAt)
         }
+        return reason.map { .unhealthy(reason: $0.rawValue) } ?? .healthy
     }
 
-    private func stopWatchdog() {
-        healthTimer?.invalidate()
-        healthTimer = nil
-        for (center, o) in healthObservers { center.removeObserver(o) }
-        healthObservers = []
+    @discardableResult
+    public func reinstall(_ trigger: HookTrigger, reason: String) -> Bool {
+        guard !handlers.isEmpty else { return true }
+        installIdleMonitors()
+        return globalMonitor != nil && localMonitor != nil
     }
 
-    /// One watchdog pass. `forced` is set for wake/session/screen notifications, which always
-    /// reinstall the idle monitors; timer passes ask `PointerHealthPolicy`.
-    private func healthCheck(_ forced: PointerHealthPolicy.Reason?) {
+    /// The drag tap is checked on every pass (never throttled), then subscribers are told.
+    public func supervisorPassFinished(_ trigger: HookTrigger) {
         guard !handlers.isEmpty else { return }
-        let now = Self.now()
-        let reason = forced ?? PointerHealthPolicy.needsReinstall(
-            now: now, ourLastFlags: lastFlagsSeen,
-            systemSinceFlags: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .flagsChanged),
-            installedAt: globalInstalledAt)
-        if let reason {
-            installIdleMonitors()
-            log.notice("Pointer monitors reinstalled (reason: \(reason.rawValue, privacy: .public))")
-        }
         checkTap()
         NotificationCenter.default.post(name: Self.healthCheckNotification, object: self)
     }
@@ -279,12 +268,12 @@ public final class PointerMonitor {
     // MARK: Event sources (main thread)
 
     /// Tap callback body: field reads plus a dedupe check, nothing else.
-    fileprivate func tapReceived(_ type: CGEventType, _ e: CGEvent) {
+    fileprivate func tapReceived(_ type: CGEventType, timestamp: UInt64, location: CGPoint, flags: UInt64) {
         if PointerEventPipeline.mustReenable(type) { // rare; the pipeline re-enables the tap
             let why = type == .tapDisabledByTimeout ? "disabledByTimeout" : "disabledByUserInput"
             log.notice("Drag tap re-enabled (reason: \(why, privacy: .public))")
         }
-        pipeline.ingest(type: type, timestamp: e.timestamp, location: e.location, flags: e.flags.rawValue,
+        pipeline.ingest(type: type, timestamp: timestamp, location: location, flags: flags,
                         keyCode: 0, source: .tap)
     }
 
@@ -299,17 +288,23 @@ public final class PointerMonitor {
     }
 
     private func deliver(_ e: Event) {
-        // Watchdog bookkeeping: one clock read for the two rarer kinds, nothing else on the hot path.
+        // Health bookkeeping: one clock read for the rarer flags events, nothing else on the hot path.
         if e.kind == .flags { lastFlagsSeen = Self.now() }
-        DispatchQueue.main.async { [weak self] in
+        asyncOnMain { [weak self] in
             guard let self else { return }
             for h in self.handlers.values { h(e) }
         }
     }
 }
 
+/// Runs on the main thread (the tap's source is on the main run loop), so `runOnMain` delivers
+/// synchronously, as before. Only Sendable event fields cross into the main-actor closure.
 private func pointerTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
                                 refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
-    if let refcon { Unmanaged<PointerMonitor>.fromOpaque(refcon).takeUnretainedValue().tapReceived(type, event) }
+    if let refcon {
+        let monitor = Unmanaged<PointerMonitor>.fromOpaque(refcon).takeUnretainedValue()
+        let timestamp = event.timestamp, location = event.location, flags = event.flags.rawValue
+        runOnMain { monitor.tapReceived(type, timestamp: timestamp, location: location, flags: flags) }
+    }
     return Unmanaged.passUnretained(event) // Listen-only: the event passes through untouched.
 }

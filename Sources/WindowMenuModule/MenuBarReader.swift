@@ -5,6 +5,7 @@ import NewborgCore
 
 /// Reads an app's menu bar through Accessibility, lazily, and turns it into native NSMenus whose
 /// items press the original AX menu item. Nothing is cached beyond one strip session.
+@MainActor
 final class MenuBarReader: NSObject, NSMenuDelegate {
     struct TopLevel {
         let title: String
@@ -93,11 +94,8 @@ final class MenuBarReader: NSObject, NSMenuDelegate {
     @objc func press(_ sender: NSMenuItem) {
         guard let box = sender.representedObject as? AXElementBox,
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
-        let el = box.element
         // Let our popup finish closing before the target app reacts (dialogs, sheets).
-        DispatchQueue.main.async {
-            AXUIElementPerformAction(el, kAXPressAction as CFString)
-        }
+        asyncOnMain { AXUIElementPerformAction(box.element, kAXPressAction as CFString) }
     }
 
     /// Opens the app's real menu in the system menu bar (used for Help, whose search field lives there).
@@ -107,7 +105,8 @@ final class MenuBarReader: NSObject, NSMenuDelegate {
     }
 }
 
-final class AXElementBox: NSObject {
+/// `@unchecked Sendable`: immutable, and AX elements may be used from any thread.
+final class AXElementBox: NSObject, @unchecked Sendable {
     let element: AXUIElement
     init(_ e: AXUIElement) { element = e }
 }

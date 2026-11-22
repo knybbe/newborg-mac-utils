@@ -1,6 +1,7 @@
 import AppKit
 
 /// Something whose mouse hit-testing can be switched off (an `NSWindow`; a fake in tests).
+@MainActor
 public protocol MouseEventIgnoring: AnyObject {
     var ignoresMouseEvents: Bool { get set }
 }
@@ -12,9 +13,10 @@ extension NSWindow: MouseEventIgnoring {}
 /// A standard alert lives at `.modalPanel` (8). A full-screen overlay at `.statusBar` (25) or higher
 /// covers it: the alert can still become key (Return works) but every click lands on the overlay.
 /// The fix is to lift the alert above all overlays and make the overlays click-through while it runs.
+@MainActor
 public enum OverlayAlert {
     /// A level strictly above every overlay, and never below `.popUpMenu`.
-    public static func alertLevel(above overlays: [NSWindow.Level]) -> NSWindow.Level {
+    nonisolated public static func alertLevel(above overlays: [NSWindow.Level]) -> NSWindow.Level {
         let top = overlays.map(\.rawValue).max() ?? NSWindow.Level.normal.rawValue
         return NSWindow.Level(rawValue: max(top + 1, NSWindow.Level.popUpMenu.rawValue))
     }
@@ -29,7 +31,7 @@ public enum OverlayAlert {
     }
 
     /// Origin that centers `size` in `frame` (AppKit bottom-left coordinates).
-    public static func centeredOrigin(for size: CGSize, in frame: CGRect) -> CGPoint {
+    nonisolated public static func centeredOrigin(for size: CGSize, in frame: CGRect) -> CGPoint {
         CGPoint(x: (frame.midX - size.width / 2).rounded(), y: (frame.midY - size.height / 2).rounded())
     }
 
@@ -40,17 +42,18 @@ public enum OverlayAlert {
         let target = screen ?? overlays.lazy.compactMap(\.screen).first ?? NSScreen.main
         alert.layout()
         let w = alert.window
-        func place() {
+        let targetFrame = target?.visibleFrame
+        let place: @MainActor @Sendable () -> Void = {
             w.level = level
             w.collectionBehavior.formUnion([.fullScreenAuxiliary, .moveToActiveSpace])
-            if let target { w.setFrameOrigin(centeredOrigin(for: w.frame.size, in: target.visibleFrame)) }
+            if let targetFrame { w.setFrameOrigin(centeredOrigin(for: w.frame.size, in: targetFrame)) }
             w.makeKeyAndOrderFront(nil)
         }
         return withClickThrough(overlays) { () -> NSApplication.ModalResponse in
             place()
             // NSAlert may reposition/relevel its window as the modal session starts; reapply on the
-            // first pass of the modal run loop.
-            RunLoop.main.perform(inModes: [.modalPanel]) { if w.isVisible { place() } }
+            // first pass of the modal run loop (the main run loop, so runOnMain runs synchronously).
+            RunLoop.main.perform(inModes: [.modalPanel]) { runOnMain { if w.isVisible { place() } } }
             return alert.runModal()
         }
     }

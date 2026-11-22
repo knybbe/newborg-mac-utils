@@ -5,6 +5,7 @@ import SwiftUI
 
 /// Snap: hold the modifier (Shift by default) while dragging a window to drop it into zones.
 /// Layouts are exact pixel rectangles per display model and mode.
+@MainActor
 public final class SnapModule: ObservableObject, AppModule {
     public let id = "snap"
     public let title = "Snap"
@@ -19,8 +20,12 @@ public final class SnapModule: ObservableObject, AppModule {
     private lazy var editor = LayoutEditorController(store: store)
     private var tokens: [NSObjectProtocol] = []
     private var subs: Set<AnyCancellable> = []
+    private var hookToken: HookToken?
+    /// Observers `start()` installs: screen parameters, will-sleep, session-resign.
+    private static let observerCount = 3
 
-    public init(settings: SettingsStore = .shared, store: LayoutStore = LayoutStore()) {
+    public init(settings: SettingsStore = .shared, store: LayoutStore? = nil) {
+        let store = store ?? LayoutStore()
         self.settings = settings
         self.store = store
         store.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subs)
@@ -31,26 +36,38 @@ public final class SnapModule: ObservableObject, AppModule {
         guard !isRunning else { return }
         isRunning = true
         drag.start()
-        let nc = NotificationCenter.default
-        tokens.append(nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.drag.cancel()
-            self?.refreshDisplays()
-        })
-        let ws = NSWorkspace.shared.notificationCenter
-        for n in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
-            tokens.append(ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
-                self?.drag.cancel()
-                if self?.editor.isOpen == true { self?.editor.close() }
-            })
-        }
+        installObservers()
+        hookToken = HookSupervisor.shared.register(self)
         refreshDisplays()
     }
 
     public func stop() {
         guard isRunning else { return }
         isRunning = false
+        HookSupervisor.shared.unregister(hookToken)
+        hookToken = nil
         drag.stop()
         editor.close()
+        removeObservers()
+    }
+
+    private func installObservers() {
+        removeObservers()
+        let nc = NotificationCenter.default
+        tokens.append(nc.addMainObserver(forName: NSApplication.didChangeScreenParametersNotification) { [weak self] in
+            self?.drag.cancel()
+            self?.refreshDisplays()
+        })
+        let ws = NSWorkspace.shared.notificationCenter
+        for n in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            tokens.append(ws.addMainObserver(forName: n) { [weak self] in
+                self?.drag.cancel()
+                if self?.editor.isOpen == true { self?.editor.close() }
+            })
+        }
+    }
+
+    private func removeObservers() {
         tokens.forEach {
             NotificationCenter.default.removeObserver($0)
             NSWorkspace.shared.notificationCenter.removeObserver($0)
@@ -135,3 +152,32 @@ public final class SnapModule: ObservableObject, AppModule {
     public func exportAll() { store.exportLayouts(store.library.document.layouts.map(\.id)) }
     public func importLayouts() { store.importLayouts() }
 }
+
+extension SnapModule: SupervisedHook {
+    public var hookName: String { "snap-observers" }
+    /// Notification observers cannot silently die; only wake/session passes matter.
+    public var wantsTimerChecks: Bool { false }
+
+    public func checkHealth(_ trigger: HookTrigger) -> HookHealth {
+        guard isRunning else { return .healthy }
+        return tokens.count == Self.observerCount ? .healthy : .unhealthy(reason: "observers-missing")
+    }
+
+    @discardableResult
+    public func reinstall(_ trigger: HookTrigger, reason: String) -> Bool {
+        guard isRunning else { return true }
+        installObservers()
+        return tokens.count == Self.observerCount
+    }
+
+    /// Screens can change while asleep or switched away without a parameters notification
+    /// reaching us; resync the display list then. (Screen-parameter changes are already observed.)
+    public func supervisorPassFinished(_ trigger: HookTrigger) {
+        guard isRunning else { return }
+        switch trigger {
+        case .wake, .session: refreshDisplays()
+        case .timer, .screensWake, .screens: break
+        }
+    }
+}
+

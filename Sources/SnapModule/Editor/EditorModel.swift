@@ -3,6 +3,7 @@ import Combine
 import NewborgCore
 
 /// State of one full-screen editing session: the draft layout, selection and undo history.
+@MainActor
 final class EditorModel: ObservableObject {
     @Published private(set) var layout: ZoneLayout
     @Published var selection: [String] = []

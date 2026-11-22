@@ -1,6 +1,7 @@
 import XCTest
 @testable import DisplaysModule
 
+@MainActor
 final class DisplaysEngineTests: XCTestCase {
     let builtin = Endpoint(displayId: 1, identity: EndpointIdentity(uuid: "B", vendorId: 0x610, productId: 1, serial: 0),
                            name: "Built-in", isBuiltin: true, bounds: CGRect(x: 0, y: 0, width: 1512, height: 982))

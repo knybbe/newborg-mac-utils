@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class UpdateArtifactTests: XCTestCase {
     func testSha256OfKnownBytes() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("nmu-sha-\(UUID().uuidString).bin")

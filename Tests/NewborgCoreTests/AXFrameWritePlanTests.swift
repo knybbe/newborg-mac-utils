@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class AXFrameWritePlanTests: XCTestCase {
     // A bottom zone above the Dock; the window starts taller and at the top of the screen.
     let target = CGRect(x: 0, y: 500, width: 800, height: 400)

@@ -2,7 +2,7 @@ import AppKit
 import CoreGraphics
 
 /// A screen as Newborg sees it: session display id, layout key and pixel/point geometry.
-public struct DisplayInfo: Equatable {
+public struct DisplayInfo: Equatable, Sendable {
     public let displayId: CGDirectDisplayID
     public let name: String
     public let isBuiltin: Bool
@@ -14,6 +14,7 @@ public struct DisplayInfo: Equatable {
     }
 }
 
+@MainActor
 public enum DisplayInventory {
     public static func displayId(of screen: NSScreen) -> CGDirectDisplayID? {
         (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value

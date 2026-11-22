@@ -3,9 +3,11 @@
 import AppKit
 import Combine
 import NewborgCore
+import os
 
 /// Floating non-activating overlay: a thin tinted hover band over the traffic lights when
 /// collapsed; a full-width title-bar strip of menu titles when expanded.
+@MainActor
 final class TitleBarStripController: NSObject, NSMenuDelegate {
     private var panel: NSPanel?
     private let root = NSView()
@@ -21,8 +23,8 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
     /// After the first explicit title click, hovering another title switches the open menu.
     private var navigationArmed = false
     private var activeMenuIndex: Int?
-    private var hideWork: DispatchWorkItem?
-    private var collapseWork: DispatchWorkItem?
+    private let hideWork = MainWork()
+    private let collapseWork = MainWork()
     private var lastFrame: CGRect?
     private var menuOpen = false
     private var trackingArea: NSTrackingArea?
@@ -30,6 +32,9 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
     private var pendingHoverIndex: Int?
     private var eventTap: CFMachPort?
     private var eventTapSource: CFRunLoopSource?
+    /// Registered with `HookSupervisor` only while the hover-switch tap exists (an NSMenu is open).
+    private var tapHookToken: HookToken?
+    private let log = Logger(subsystem: "fi.iki.kny.NewborgMacUtils", category: "windowMenu")
 
     var isVisible: Bool { panel?.isVisible ?? false }
 
@@ -105,10 +110,7 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
         if windowChanged && !pinned { setExpanded(false) }
         if let last = lastFrame, last.origin != snap.frame.origin, isVisible {
             hide()
-            hideWork?.cancel()
-            let w = DispatchWorkItem { [weak self] in self?.layoutAndShow() }
-            hideWork = w
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+            hideWork.schedule(after: 0.25) { [weak self] in self?.layoutAndShow() }
             lastFrame = snap.frame
             return
         }
@@ -121,7 +123,7 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
     }
 
     func tearDown() {
-        hideWork?.cancel(); collapseWork?.cancel()
+        hideWork.cancel(); collapseWork.cancel()
         stopEventTap()
         openMenu?.cancelTracking()
         panel?.orderOut(nil)
@@ -281,7 +283,7 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
     // MARK: Pointer
 
     @objc func mouseEntered(with event: NSEvent) {
-        collapseWork?.cancel()
+        collapseWork.cancel()
         let tag = event.trackingArea?.userInfo?["tag"] as? Int
         if let tag, expanded {
             if navigationArmed, tag != activeMenuIndex {
@@ -297,13 +299,10 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
     @objc func mouseExited(with event: NSEvent) {
         if event.trackingArea?.userInfo?["tag"] as? Int != nil { return }
         guard !pinned, !navigationArmed else { return }
-        collapseWork?.cancel()
-        let w = DispatchWorkItem { [weak self] in
+        collapseWork.schedule(after: StripPlacement.leaveDismissGrace) { [weak self] in
             guard let self, !self.menuOpen, !self.pinned, !self.navigationArmed else { return }
             self.setExpanded(false)
         }
-        collapseWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + StripPlacement.leaveDismissGrace, execute: w)
     }
 
     @objc private func titleClicked(_ b: NSButton) {
@@ -362,35 +361,63 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
 
     @objc private func openHelp(_ sender: NSMenuItem) {
         guard let top = topLevels.first(where: { $0.title == sender.representedObject as? String }) else { return }
-        DispatchQueue.main.async { [weak self] in self?.reader?.openInSystemMenuBar(top) }
+        let title = top.title
+        asyncOnMain { [weak self] in
+            guard let self, let top = self.topLevels.first(where: { $0.title == title }) else { return }
+            self.reader?.openInSystemMenuBar(top)
+        }
     }
 
     // MARK: Event tap (hover-switch while NSMenu is tracking)
 
     private func startEventTap() {
         stopEventTap()
+        guard createEventTap() else { return }
+        tapHookToken = HookSupervisor.shared.register(self)
+    }
+
+    /// Creates and enables the listen-only tap (mouse-moved and left-down only, as before).
+    private func createEventTap() -> Bool {
         let mask: CGEventMask = (1 << CGEventType.mouseMoved.rawValue) | (1 << CGEventType.leftMouseDown.rawValue)
+        // Runs on the main run loop; `runOnMain` stays synchronous there. Only Sendable values cross.
         let callback: CGEventTapCallBack = { _, type, event, refcon in
             guard let refcon else { return Unmanaged.passUnretained(event) }
             let controller = Unmanaged<TitleBarStripController>.fromOpaque(refcon).takeUnretainedValue()
-            controller.handleTap(type: type, event: event)
+            if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                runOnMain { controller.reenableEventTap(reason: type == .tapDisabledByTimeout ? "disabledByTimeout" : "disabledByUserInput") }
+            } else {
+                runOnMain { controller.handleTap(type: type) }
+            }
             return Unmanaged.passUnretained(event)
         }
         guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
                                           eventsOfInterest: mask, callback: callback,
-                                          userInfo: UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())) else { return }
+                                          userInfo: UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())) else { return false }
+        guard let src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            return false
+        }
         eventTap = tap
-        let src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         eventTapSource = src
         CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
         // Also in event-tracking mode so it fires during NSMenu's modal loop.
         let tracking = CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString)
         CFRunLoopAddSource(CFRunLoopGetMain(), src, tracking)
         CGEvent.tapEnable(tap: tap, enable: true)
+        return true
     }
 
     private func stopEventTap() {
-        if let tap = eventTap { CGEvent.tapEnable(tap: tap, enable: false) }
+        HookSupervisor.shared.unregister(tapHookToken)
+        tapHookToken = nil
+        removeEventTap()
+    }
+
+    private func removeEventTap() {
+        if let tap = eventTap {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
         if let src = eventTapSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
             let tracking = CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString)
@@ -400,7 +427,14 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
         eventTapSource = nil
     }
 
-    private func handleTap(type: CGEventType, event: CGEvent) {
+    /// macOS disables a tap whose callback was slow or on user input; switch it straight back on.
+    private func reenableEventTap(reason: String) {
+        guard let tap = eventTap else { return }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        log.notice("Title-bar tap re-enabled (reason: \(reason, privacy: .public))")
+    }
+
+    private func handleTap(type: CGEventType) {
         let screenPt = NSEvent.mouseLocation // AppKit bottom-left
         let topLeft = DisplayInventory.topLeft(CGRect(origin: screenPt, size: .zero)).origin
 
@@ -427,7 +461,6 @@ final class TitleBarStripController: NSObject, NSMenuDelegate {
         // Contiguous X zones across the strip (system menu bar style).
         var frames: [(Int, CGRect)] = []
         for b in titleButtons {
-            let f = b.convert(b.bounds, to: nil)
             // button window coords are AppKit; convert to top-left global via panel.
             guard let win = b.window else { continue }
             let screenRect = win.convertToScreen(b.convert(b.bounds, to: nil))
@@ -461,5 +494,24 @@ private extension Array {
     subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
 
-private extension CGEvent {
+extension TitleBarStripController: SupervisedHook {
+    var hookName: String { "title-bar-tap" }
+
+    /// Only registered while the tap should be on (an NSMenu from the strip is open).
+    func checkHealth(_ trigger: HookTrigger) -> HookHealth {
+        guard let tap = eventTap else { return .unhealthy(reason: "missing") }
+        guard CFMachPortIsValid(tap) else { return .unhealthy(reason: "invalid-port") }
+        return CGEvent.tapIsEnabled(tap: tap) ? .healthy : .unhealthy(reason: "disabled")
+    }
+
+    @discardableResult
+    func reinstall(_ trigger: HookTrigger, reason: String) -> Bool {
+        if let tap = eventTap, CFMachPortIsValid(tap) {
+            CGEvent.tapEnable(tap: tap, enable: true)
+        } else {
+            removeEventTap()
+            _ = createEventTap()
+        }
+        return eventTap.map { CGEvent.tapIsEnabled(tap: $0) } ?? false
+    }
 }

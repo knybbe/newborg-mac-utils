@@ -9,6 +9,7 @@ private final class EditorWindow: NSWindow {
 }
 
 /// Opens the full-screen overlay editor on one display (not a new Space; other screens stay usable).
+@MainActor
 final class LayoutEditorController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var model: EditorModel?
@@ -50,7 +51,12 @@ final class LayoutEditorController: NSObject, NSWindowDelegate {
         ])
         w.contentView = canvas
         model.objectWillChange.receive(on: RunLoop.main).sink { [weak canvas] _ in
-            DispatchQueue.main.async { canvas?.needsDisplay = true; canvas?.window?.invalidateCursorRects(for: canvas!) }
+            // Redraw after the change has been applied (objectWillChange fires before it).
+            asyncOnMain { [weak canvas] in
+                guard let canvas else { return }
+                canvas.needsDisplay = true
+                canvas.window?.invalidateCursorRects(for: canvas)
+            }
         }.store(in: &subs)
 
         NSApp.activate(ignoringOtherApps: true)

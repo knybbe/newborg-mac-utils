@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 
 /// A global keyboard shortcut via Carbon `RegisterEventHotKey` (public, no Input Monitoring needed).
+@MainActor
 public final class HotKey {
     public struct Combo: Codable, Equatable, Sendable {
         public var keyCode: UInt32
@@ -21,7 +22,7 @@ public final class HotKey {
         }
     }
 
-    static let keyNames: [UInt32: String] = {
+    nonisolated static let keyNames: [UInt32: String] = {
         var m: [UInt32: String] = [:]
         let letters: [(Int, String)] = [(kVK_ANSI_A, "A"), (kVK_ANSI_B, "B"), (kVK_ANSI_C, "C"), (kVK_ANSI_D, "D"), (kVK_ANSI_E, "E"),
             (kVK_ANSI_F, "F"), (kVK_ANSI_G, "G"), (kVK_ANSI_H, "H"), (kVK_ANSI_I, "I"), (kVK_ANSI_J, "J"), (kVK_ANSI_K, "K"),
@@ -34,29 +35,58 @@ public final class HotKey {
         return m
     }()
 
-    private static var handlers: [UInt32: () -> Void] = [:]
+    /// Handlers by hot-key id. Main actor only; the Carbon callback hops here via `runOnMain`.
+    private static var handlers: [UInt32: @MainActor () -> Void] = [:]
     private static var nextId: UInt32 = 1
     private static var handlerInstalled = false
 
-    private var ref: EventHotKeyRef?
+    /// `EventHotKeyRef` bit pattern (0 = not registered). Stored as an integer so the nonisolated
+    /// `deinit` may read it.
+    private var refBits: UInt = 0
     private let id: UInt32
+    private let combo: Combo
+    private var token: HookToken?
+    /// Called on the main actor whenever registration succeeds or fails (initially and on retries).
+    public var onRegistrationChange: (@MainActor (Bool) -> Void)?
 
-    public init?(_ combo: Combo, handler: @escaping () -> Void) {
+    public var isRegistered: Bool { refBits != 0 }
+
+    /// Registers `combo`. If registration fails, `HookSupervisor` retries with backoff until it
+    /// succeeds or `unregister()` is called; `isRegistered` tells the current state.
+    public init(_ combo: Combo, handler: @escaping @MainActor () -> Void) {
         HotKey.installHandlerIfNeeded()
+        self.combo = combo
         id = HotKey.nextId
         HotKey.nextId += 1
-        let hotKeyID = EventHotKeyID(signature: OSType(0x4E424755) /* 'NBGU' */, id: id)
-        var r: EventHotKeyRef?
-        guard RegisterEventHotKey(combo.keyCode, combo.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &r) == noErr, let r else { return nil }
-        ref = r
         HotKey.handlers[id] = handler
+        _ = register()
+        token = HookSupervisor.shared.register(self)
     }
 
-    deinit { unregister() }
+    deinit {
+        // Normally `unregister()` already ran. Otherwise hop to the main actor with plain values.
+        let bits = refBits, id = self.id
+        runOnMain {
+            if let ref = EventHotKeyRef(bitPattern: bits) { UnregisterEventHotKey(ref) }
+            HotKey.handlers[id] = nil
+        }
+    }
+
+    private func register() -> Bool {
+        guard refBits == 0 else { return true }
+        let hotKeyID = EventHotKeyID(signature: OSType(0x4E424755) /* 'NBGU' */, id: id)
+        var r: EventHotKeyRef?
+        guard RegisterEventHotKey(combo.keyCode, combo.modifiers, hotKeyID, GetApplicationEventTarget(), 0, &r) == noErr,
+              let r else { return false }
+        refBits = UInt(bitPattern: r)
+        return true
+    }
 
     public func unregister() {
-        if let ref { UnregisterEventHotKey(ref) }
-        ref = nil
+        HookSupervisor.shared.unregister(token)
+        token = nil
+        if let ref = EventHotKeyRef(bitPattern: refBits) { UnregisterEventHotKey(ref) }
+        refBits = 0
         HotKey.handlers[id] = nil
     }
 
@@ -68,8 +98,26 @@ public final class HotKey {
             var hk = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                               MemoryLayout<EventHotKeyID>.size, nil, &hk)
-            if let h = HotKey.handlers[hk.id] { DispatchQueue.main.async(execute: h) }
+            let id = hk.id
+            // Handlers always ran on a later main-queue turn, outside the Carbon callback.
+            asyncOnMain { HotKey.handlers[id]?() }
             return noErr
         }, 1, &spec, nil, nil)
+    }
+}
+
+extension HotKey: SupervisedHook {
+    public var hookName: String { "hotkey-\(id)" }
+
+    public func checkHealth(_ trigger: HookTrigger) -> HookHealth {
+        guard token != nil else { return .healthy } // unregistered on purpose
+        return isRegistered ? .healthy : .unhealthy(reason: "not-registered")
+    }
+
+    @discardableResult
+    public func reinstall(_ trigger: HookTrigger, reason: String) -> Bool {
+        let ok = register()
+        if ok { onRegistrationChange?(true) }
+        return ok
     }
 }

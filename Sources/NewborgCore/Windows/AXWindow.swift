@@ -3,7 +3,10 @@ import ApplicationServices
 
 /// Thin wrapper over one AX window element. Handles are ephemeral: never persist them, and
 /// revalidate (`isAlive`) right before acting on one.
-public final class AXWindow: Equatable {
+///
+/// `@unchecked Sendable`: both stored properties are immutable, and the Accessibility C API may be
+/// called from any thread (Snap reads and writes frames on a background queue).
+public final class AXWindow: Equatable, @unchecked Sendable {
     public let element: AXUIElement
     public let pid: pid_t
     /// Finite AX messaging timeout so a hung app cannot freeze Newborg.
@@ -57,7 +60,7 @@ public final class AXWindow: Equatable {
         var raw: CFTypeRef?
         guard AXUIElementCopyAttributeValue(el, attribute as CFString, &raw) == .success,
               let raw, CFGetTypeID(raw) == CFArrayGetTypeID() else { return [] }
-        let array = unsafeBitCast(raw, to: CFArray.self)
+        let array = unsafeDowncast(raw, to: CFArray.self) // type ID checked above
         var out: [AXUIElement] = []
         for i in 0..<CFArrayGetCount(array) {
             guard let ptr = CFArrayGetValueAtIndex(array, i) else { continue }

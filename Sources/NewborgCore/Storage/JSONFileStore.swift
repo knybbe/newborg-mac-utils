@@ -1,6 +1,6 @@
 import Foundation
 
-public enum StoreError: Error, Equatable {
+public enum StoreError: Error, Equatable, Sendable {
     case corrupt(String)
 }
 

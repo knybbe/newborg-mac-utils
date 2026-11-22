@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class JSONFileStoreTests: XCTestCase {
     struct Doc: Codable, Equatable { var n: Int }
     var dir: URL!

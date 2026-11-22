@@ -3,17 +3,18 @@ import Foundation
 /// When `PointerMonitor` should replace its idle monitors. Pure, so the watchdog's decision can be
 /// tested without AppKit. All times are monotonic seconds on one clock (`ProcessInfo.systemUptime`);
 /// "since" values come from `CGEventSource.secondsSinceLastEventType` and are converted with `now - since`.
-struct PointerHealthPolicy {
-    /// Watchdog period and timer tolerance. A check is two `CGEventSource` reads and a compare.
-    static let checkInterval: TimeInterval = 5
-    static let checkTolerance: TimeInterval = 2
+struct PointerHealthPolicy: Sendable {
+    /// Watchdog period and timer tolerance (the `HookSupervisor` timer). A check is one
+    /// `CGEventSource` read and a compare.
+    static let checkInterval: TimeInterval = HookSupervisor.checkInterval
+    static let checkTolerance: TimeInterval = HookSupervisor.checkTolerance
     /// How much more recent the system's last event must be than ours before the monitor counts as deaf.
     /// Absorbs clock skew between the two readings.
     static let slack: TimeInterval = 1.0
     /// Events younger than this may still be queued for delivery to our monitor; never judge them.
     static let deliveryGrace: TimeInterval = 0.5
 
-    enum Reason: String {
+    enum Reason: String, Sendable {
         case deafFlags = "deaf-flags", wake, session, screens
     }
 

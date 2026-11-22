@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class PixelGeometryTests: XCTestCase {
     // Built-in Retina panel: 3024 x 1964 px shown as 1512 x 982 pt.
     let retina = DisplayGeometry(pixelWidth: 3024, pixelHeight: 1964,

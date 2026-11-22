@@ -1,14 +1,16 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
+import os
 
 /// Live AX + CG resolution of one app's active window, using `WindowTargetLogic`.
 public enum WindowTargetResolver {
-    private static var nudged: Set<pid_t> = []
+    /// Pids already nudged. Lock-protected: resolution may run off the main thread.
+    private static let nudged = OSAllocatedUnfairLock(initialState: Set<pid_t>())
 
     /// Ask Chromium / Electron to expose a real AX tree. Cached per pid; failures are ignored.
     public static func nudgeAccessibility(pid: pid_t) {
-        guard nudged.insert(pid).inserted else { return }
+        guard nudged.withLock({ $0.insert(pid).inserted }) else { return }
         let app = AXWindow.application(pid)
         AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }

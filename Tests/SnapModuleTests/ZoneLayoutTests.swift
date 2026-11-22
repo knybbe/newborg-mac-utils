@@ -40,6 +40,7 @@ func layout(_ zones: [Zone], usable: PixelRect = PixelRect(x: 0, y: 0, width: 40
     ZoneLayout(id: UUID(), name: "Test", displayKey: key4K, usableRect: usable, zones: zones)
 }
 
+@MainActor
 final class ZoneLayoutTests: XCTestCase {
     func testSpecExampleDecodesValidatesAndRoundTrips() throws {
         let doc = try LayoutDocument.decode(Data(specExample.utf8))

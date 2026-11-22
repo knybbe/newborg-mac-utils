@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class SystemSurfaceTests: XCTestCase {
     func testKnownOverlayBundleIdentifiersAreIgnored() {
         XCTAssertTrue(SystemSurface.isIgnored(bundleIdentifier: "com.apple.apps.launcher"))

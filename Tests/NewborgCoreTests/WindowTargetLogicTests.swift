@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class WindowTargetLogicTests: XCTestCase {
     private let edgeInbox = CGRect(x: 1520, y: 1050, width: 1520, height: 1020)
     private let edgeDocs  = CGRect(x: 0, y: 1050, width: 1520, height: 1019)

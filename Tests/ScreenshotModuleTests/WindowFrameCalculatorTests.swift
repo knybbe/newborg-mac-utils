@@ -3,6 +3,7 @@
 import XCTest
 @testable import ScreenshotModule
 
+@MainActor
 final class WindowFrameCalculatorTests: XCTestCase {
 
     let screenBounds = CGRect(x: 0, y: 25, width: 1920, height: 1030) // standard 1080p display with menu bar

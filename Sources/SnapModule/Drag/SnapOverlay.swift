@@ -68,9 +68,10 @@ final class ZonePreviewView: NSView {
 }
 
 /// Brief, non-interactive message near the pointer (e.g. app kept a minimum size).
+@MainActor
 final class SnapToast {
     private var panel: NSPanel?
-    private var work: DispatchWorkItem?
+    private let work = MainWork()
 
     func show(_ text: String, near p: CGPoint) {
         let label = NSTextField(labelWithString: text)
@@ -92,9 +93,6 @@ final class SnapToast {
         panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
         self.panel = panel
-        work?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
-        work = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: w)
+        work.schedule(after: 2.2) { [weak self] in self?.panel?.orderOut(nil) }
     }
 }

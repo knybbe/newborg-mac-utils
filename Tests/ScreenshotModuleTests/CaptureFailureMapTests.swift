@@ -1,6 +1,7 @@
 import XCTest
 @testable import ScreenshotModule
 
+@MainActor
 final class CaptureFailureMapTests: XCTestCase {
     func testPermissionShapedNSErrorIsNeedsPermission() {
         let err = NSError(domain: "com.apple.ScreenCaptureKit.SCStreamErrorDomain", code: -3801,

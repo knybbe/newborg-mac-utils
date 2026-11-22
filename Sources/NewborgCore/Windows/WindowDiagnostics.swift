@@ -3,6 +3,7 @@ import ApplicationServices
 import Foundation
 
 /// Writes a comparison of 0.1.9 (legacy) vs current window picking for every regular app.
+@MainActor
 public enum WindowDiagnostics {
     @discardableResult
     public static func write(to path: String) -> String {

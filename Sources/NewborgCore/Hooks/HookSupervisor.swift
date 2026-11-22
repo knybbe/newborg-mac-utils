@@ -1,0 +1,202 @@
+import AppKit
+import os
+
+/// An OS hook (event tap, monitor, observer, callback, hot key) that can silently die and be
+/// reinstalled. All calls arrive on the main actor from `HookSupervisor`.
+@MainActor
+public protocol SupervisedHook: AnyObject {
+    /// Short stable name for logs, e.g. "pointer-monitor".
+    var hookName: String { get }
+    /// Whether the hook wants the periodic (5 s) timer pass. Hooks that only care about wake /
+    /// session / screen notifications return false, so they alone never keep a timer running.
+    var wantsTimerChecks: Bool { get }
+    /// Cheap check (no allocation-heavy work): is the hook still delivering?
+    func checkHealth(_ trigger: HookTrigger) -> HookHealth
+    /// Replaces or re-enables the hook. Returns true when it is healthy afterwards.
+    @discardableResult
+    func reinstall(_ trigger: HookTrigger, reason: String) -> Bool
+    /// Called once per pass after every hook was checked (and reinstalled if needed).
+    func supervisorPassFinished(_ trigger: HookTrigger)
+}
+
+extension SupervisedHook {
+    public var wantsTimerChecks: Bool { true }
+    public func supervisorPassFinished(_ trigger: HookTrigger) {}
+}
+
+public struct HookToken: Hashable, Sendable {
+    public let id: Int
+}
+
+/// The one place that keeps OS hooks alive. While at least one hook is registered it owns ONE
+/// repeating timer (5 s, generous tolerance, only while some hook wants timer checks) and ONE set
+/// of wake / screens-wake / session / screen-parameter observers. On each trigger it asks every
+/// live hook for its health and reinstalls unhealthy ones, throttled by `HookRecoveryPolicy`.
+/// Hooks are held weakly; a deallocated hook is dropped on the next pass.
+@MainActor
+public final class HookSupervisor {
+    public static let shared = HookSupervisor()
+
+    /// Posted on the main thread after every pass. `userInfo["trigger"]` is the `HookTrigger` raw value.
+    nonisolated public static let passNotification = Notification.Name("fi.iki.kny.NewborgMacUtils.HookSupervisor.pass")
+
+    nonisolated public static let checkInterval: TimeInterval = 5
+    nonisolated public static let checkTolerance: TimeInterval = 2
+
+    /// Stops a running timer or observer set.
+    public typealias Stop = @MainActor () -> Void
+    /// Creation of the timer and observers, injectable for tests.
+    public struct Environment {
+        public var startTimer: @MainActor (_ interval: TimeInterval, _ tolerance: TimeInterval,
+                                           _ fire: @escaping @MainActor @Sendable () -> Void) -> Stop
+        public var startObservers: @MainActor (_ fire: @escaping @MainActor @Sendable (HookTrigger) -> Void) -> Stop
+        public var now: @MainActor () -> TimeInterval
+
+        public init(startTimer: @escaping @MainActor (TimeInterval, TimeInterval, @escaping @MainActor @Sendable () -> Void) -> Stop,
+                    startObservers: @escaping @MainActor (@escaping @MainActor @Sendable (HookTrigger) -> Void) -> Stop,
+                    now: @escaping @MainActor () -> TimeInterval) {
+            self.startTimer = startTimer
+            self.startObservers = startObservers
+            self.now = now
+        }
+
+        public static var live: Environment {
+            Environment(
+                startTimer: { interval, tolerance, fire in
+                    let t = Timer(timeInterval: interval, repeats: true) { _ in runOnMain(fire) }
+                    t.tolerance = tolerance
+                    RunLoop.main.add(t, forMode: .common)
+                    return { t.invalidate() }
+                },
+                startObservers: { fire in
+                    let ws = NSWorkspace.shared.notificationCenter
+                    let nc = NotificationCenter.default
+                    let watched: [(NotificationCenter, Notification.Name, HookTrigger)] = [
+                        (ws, NSWorkspace.didWakeNotification, .wake),
+                        (ws, NSWorkspace.screensDidWakeNotification, .screensWake),
+                        (ws, NSWorkspace.sessionDidBecomeActiveNotification, .session),
+                        (nc, NSApplication.didChangeScreenParametersNotification, .screens),
+                    ]
+                    var tokens: [(NotificationCenter, NSObjectProtocol)] = []
+                    for (center, name, trigger) in watched {
+                        let o = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+                            runOnMain { fire(trigger) }
+                        }
+                        tokens.append((center, o))
+                    }
+                    return { for (center, o) in tokens { center.removeObserver(o) } }
+                },
+                now: { ProcessInfo.processInfo.systemUptime })
+        }
+    }
+
+    private struct Entry {
+        weak var hook: SupervisedHook?
+    }
+
+    private let env: Environment
+    private var entries: [Int: Entry] = [:]
+    private var nextId = 1
+    private var stopTimer: Stop?
+    private var stopObservers: Stop?
+    private var inPass = false
+    public private(set) var policy: HookRecoveryPolicy
+    private let log = Logger(subsystem: "fi.iki.kny.NewborgMacUtils", category: "hooks")
+
+    public init(environment: Environment = .live, policy: HookRecoveryPolicy = HookRecoveryPolicy()) {
+        env = environment
+        self.policy = policy
+    }
+
+    // MARK: Registration
+
+    /// Registers `hook` (weakly). Registering the same object again returns its existing token.
+    @discardableResult
+    public func register(_ hook: SupervisedHook) -> HookToken {
+        if let existing = entries.first(where: { $0.value.hook === hook }) { return HookToken(id: existing.key) }
+        let id = nextId
+        nextId += 1
+        entries[id] = Entry(hook: hook)
+        updateScheduling()
+        return HookToken(id: id)
+    }
+
+    /// Unregisters a hook. nil and unknown tokens are ignored.
+    public func unregister(_ token: HookToken?) {
+        guard let token, entries.removeValue(forKey: token.id) != nil else { return }
+        policy.forget(hook: token.id)
+        updateScheduling()
+    }
+
+    /// Call when a hook's `wantsTimerChecks` may have changed.
+    public func hookStateChanged() { updateScheduling() }
+
+    public var registeredCount: Int { entries.values.filter { $0.hook != nil }.count }
+    public var isTimerRunning: Bool { stopTimer != nil }
+    public var areObserversInstalled: Bool { stopObservers != nil }
+
+    // MARK: Passes
+
+    /// One supervision pass. Public so tests (and diagnostics) can drive it.
+    public func runPass(_ trigger: HookTrigger) {
+        guard !inPass else { return } // a reinstall that posts a screen change must not recurse
+        inPass = true
+        defer { inPass = false }
+        pruneDeadHooks()
+        let live = entries.sorted { $0.key < $1.key }.compactMap { id, e in e.hook.map { (id, $0) } }
+        for (id, hook) in live {
+            let name = hook.hookName
+            let why = trigger.rawValue
+            guard case .unhealthy(let reason) = hook.checkHealth(trigger) else {
+                policy.recordHealthy(hook: id)
+                continue
+            }
+            let now = env.now()
+            switch policy.decide(hook: id, trigger: trigger, now: now) {
+            case .allow:
+                let ok = hook.reinstall(trigger, reason: reason)
+                policy.recordReinstall(hook: id, success: ok, now: now)
+                if ok {
+                    log.notice("\(name, privacy: .public) reinstalled (trigger: \(why, privacy: .public), reason: \(reason, privacy: .public))")
+                } else {
+                    log.error("\(name, privacy: .public) reinstall failed (trigger: \(why, privacy: .public), reason: \(reason, privacy: .public))")
+                }
+            case .rateLimited:
+                log.debug("\(name, privacy: .public) reinstall rate-limited (reason: \(reason, privacy: .public))")
+            case .backingOff:
+                log.debug("\(name, privacy: .public) reinstall backing off (reason: \(reason, privacy: .public))")
+            case .invalidClock:
+                break
+            }
+        }
+        for (_, hook) in live { hook.supervisorPassFinished(trigger) }
+        NotificationCenter.default.post(name: Self.passNotification, object: self,
+                                        userInfo: ["trigger": trigger.rawValue])
+        pruneDeadHooks()
+        updateScheduling()
+    }
+
+    private func pruneDeadHooks() {
+        for (id, e) in entries where e.hook == nil {
+            entries[id] = nil
+            policy.forget(hook: id)
+        }
+    }
+
+    /// Timer only while some live hook wants timer checks; observers while any hook is registered.
+    private func updateScheduling() {
+        let live = entries.values.compactMap { $0.hook }
+        if live.isEmpty {
+            stopObservers?(); stopObservers = nil
+        } else if stopObservers == nil {
+            stopObservers = env.startObservers { [weak self] trigger in self?.runPass(trigger) }
+        }
+        if live.contains(where: { $0.wantsTimerChecks }) {
+            if stopTimer == nil {
+                stopTimer = env.startTimer(Self.checkInterval, Self.checkTolerance) { [weak self] in self?.runPass(.timer) }
+            }
+        } else {
+            stopTimer?(); stopTimer = nil
+        }
+    }
+}

@@ -4,7 +4,7 @@ import Foundation
 import CoreGraphics
 
 /// Represents an aspect ratio for proportional resizing (e.g. 16:9, 4:3, 1:1).
-public struct AspectRatio: Identifiable, Hashable, Codable {
+public struct AspectRatio: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public let name: String
     public let widthRatio: CGFloat

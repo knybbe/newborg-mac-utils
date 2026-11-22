@@ -2,6 +2,7 @@ import XCTest
 import NewborgCore
 @testable import SnapModule
 
+@MainActor
 final class LayoutEditingTests: XCTestCase {
     let editor = LayoutEditor(minSize: 64)
     let usable = PixelRect(x: 0, y: 0, width: 3840, height: 2160)

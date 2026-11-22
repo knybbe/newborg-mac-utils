@@ -21,7 +21,7 @@ public enum IORegistryProbe {
         while case let s = IOIteratorNext(iterator), s != 0 {
             defer { IOObjectRelease(s) }
             var pathBuf = [CChar](repeating: 0, count: 1024)
-            let path = IORegistryEntryGetPath(s, kIOServicePlane, &pathBuf) == KERN_SUCCESS ? String(cString: pathBuf) : "?"
+            let path = IORegistryEntryGetPath(s, kIOServicePlane, &pathBuf) == KERN_SUCCESS ? String(decoding: pathBuf.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, as: UTF8.self) : "?"
             var fb = Framebuffer(path: path)
             if let ext = IORegistryEntryCreateCFProperty(s, "external" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool {
                 fb.isExternal = ext

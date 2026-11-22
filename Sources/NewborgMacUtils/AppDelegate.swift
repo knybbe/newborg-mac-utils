@@ -2,6 +2,7 @@ import AppKit
 import NewborgCore
 import SwiftUI
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
@@ -11,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var outsideClickMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Crash handlers first: synchronous, a few syscalls.
+        CrashReporter.install()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let b = statusItem.button {
             b.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: "Newborg Mac Utils")
@@ -37,11 +40,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if let path = ProcessInfo.processInfo.environment["NEWBORG_DUMP_WINDOWS"], !path.isEmpty {
             _ = WindowDiagnostics.write(to: path)
         }
+        startDiagnosticsAfterLaunch()
         if CommandLine.arguments.contains("--show-settings") {
             showSettingsGeometryProbeAndExit()
             return
         }
         if !model.settings.settings.onboardingCompleted { showOnboarding() }
+        PerfProbe.startIfRequested()
+    }
+
+    /// Hang watchdog, MetricKit and log rotation start shortly after launch, off the launch path
+    /// (rotation runs on the diagnostics utility queue).
+    private func startDiagnosticsAfterLaunch() {
+        DiagnosticsLog.shared.rotate()
+        asyncOnMain(after: 0.5) {
+            HangWatchdog.shared.start()
+            MetricKitReporter.shared.start()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) { model.stopAll() }
@@ -89,8 +104,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         settingsWindow?.makeKeyAndOrderFront(nil)
         // sizingOptions=[] asynchronously clears minSize to zero (sometimes after the first
         // layout pass) — re-assert now and once more shortly after layout settles.
-        DispatchQueue.main.async { [weak self] in self?.applySettingsWindowSize(nil) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+        asyncOnMain { [weak self] in self?.applySettingsWindowSize(nil) }
+        asyncOnMain(after: 0.15) { [weak self] in
             self?.applySettingsWindowSize(nil)
         }
     }
@@ -110,11 +125,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
 
-    /// `NewborgMacUtils --show-settings`: open Settings, print geometry, simulate reopen, exit.
+    /// `NewborgMacUtils --show-settings [--settings-tab <tab>] [--appearance light|dark] [--shot <path>]`:
+    /// open Settings, print geometry, simulate reopen, screenshot the window, exit.
+    /// Without `--settings-tab` it opens General and reopens on Snap (as before); with it, both
+    /// opens use that tab so the screenshot shows it.
     private func showSettingsGeometryProbeAndExit() {
+        let args = CommandLine.arguments
+        func value(after flag: String) -> String? {
+            guard let i = args.firstIndex(of: flag), args.indices.contains(i + 1) else { return nil }
+            return args[i + 1]
+        }
+        let requestedTab = value(after: "--settings-tab").flatMap(SettingsTab.init(rawValue:))
+        if value(after: "--settings-tab") != nil, requestedTab == nil {
+            print("SETTINGS_PROBE unknown tab; using general")
+        }
+        let firstTab = requestedTab ?? .general
+        let reopenTab = requestedTab ?? .snap
+        let shot = value(after: "--shot") ?? "/tmp/nmu-settings-live.png"
+        switch value(after: "--appearance") {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: break
+        }
         NSApp.setActivationPolicy(.regular)
-        showSettings(tab: .general)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+        showSettings(tab: firstTab)
+        asyncOnMain(after: 0.35) { [weak self] in
             guard let self, let w = self.settingsWindow else { print("SETTINGS_PROBE missing"); exit(2) }
             let s1 = w.frame.size
             let c1 = w.contentLayoutRect.size
@@ -123,8 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             w.minSize = NSSize(width: 242, height: 112)
             w.setContentSize(NSSize(width: 298, height: 112))
             print("SETTINGS_SIMULATED_TINY frame=\(Int(w.frame.width))x\(Int(w.frame.height))")
-            self.showSettings(tab: .snap)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            self.showSettings(tab: reopenTab)
+            asyncOnMain(after: 0.45) {
                 let s2 = w.frame.size
                 let c2 = w.contentLayoutRect.size
                 let m2 = w.minSize
@@ -133,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 print(ok ? "SETTINGS_PROBE_OK" : "SETTINGS_PROBE_FAIL")
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-                task.arguments = ["-l", String(w.windowNumber), "-x", "/tmp/nmu-settings-live.png"]
+                task.arguments = ["-l", String(w.windowNumber), "-x", shot]
                 try? task.run(); task.waitUntilExit()
                 exit(ok ? 0 : 1)
             }
