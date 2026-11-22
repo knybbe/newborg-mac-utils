@@ -3,7 +3,7 @@ import os
 
 /// Copies this app's system crash / hang reports (`~/Library/Logs/DiagnosticReports/NewborgMacUtils*`,
 /// written by ReportCrash and spindump) into `DiagnosticsLog` as `crash` / `system-hang` reports,
-/// once per launch, on a utility queue, a few seconds after launch.
+/// once per launch, on a background queue, a minute after launch (out of the way of startup).
 ///
 /// Replaces a MetricKit subscriber: linking MetricKit loaded the framework at launch and cost
 /// ~0.3 MB resident memory for good, while the same crash reports are already on disk.
@@ -21,8 +21,8 @@ public enum CrashReportHarvester {
     }
 
     /// Schedules one harvest `delay` seconds from now. Never blocks the caller.
-    public static func harvestSoon(delay: TimeInterval = 5, log reports: DiagnosticsLog = .shared) {
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + delay) {
+    public static func harvestSoon(delay: TimeInterval = 60, log reports: DiagnosticsLog = .shared) {
+        DispatchQueue.global(qos: .background).asyncAfter(deadline: .now() + delay) {
             harvest(from: systemReportsDirectory, into: reports, defaults: .standard)
         }
     }
@@ -48,11 +48,11 @@ public enum CrashReportHarvester {
     @discardableResult
     static func harvest(from dir: URL, into reports: DiagnosticsLog, defaults: UserDefaults) -> Int {
         let fm = FileManager.default
-        guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey],
-                                                     options: [.skipsHiddenFiles]) else { return 0 }
-        let files = urls.compactMap { u -> (name: String, modified: Date)? in
-            guard let d = try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return nil }
-            return (u.lastPathComponent, d)
+        // Names only (DiagnosticReports can hold hundreds of other apps' reports); stat just ours.
+        guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { return 0 }
+        let files: [(name: String, modified: Date)] = names.filter { $0.hasPrefix("NewborgMacUtils") }.compactMap { n in
+            guard let d = (try? fm.attributesOfItem(atPath: dir.appendingPathComponent(n).path))?[.modificationDate] as? Date else { return nil }
+            return (n, d)
         }
         let last = defaults.object(forKey: lastHarvestKey) as? Date
         // First run: remember the newest existing report but do not import history.
