@@ -377,4 +377,59 @@ final class HookSupervisorTests: XCTestCase {
             HookTrigger.screensWake.rawValue,
         ])
     }
+
+    /// A hook that only wants ticks while broken (a hot key whose registration failed) stops the
+    /// timer on the tick whose retry fixes it, and never keeps it running once healthy.
+    func testRetryOnlyHookStopsTimerAfterSuccessfulReinstall() {
+        let h = Harness()
+        let sup = h.makeSupervisor()
+        let hook = FakeHook(name: "retry-only", wantsTimerChecks: true)
+        hook.health = .unhealthy(reason: "not-registered")
+        hook.onReinstall = { _, _ in hook.wantsTimerChecks = false; hook.health = .healthy }
+        sup.register(hook)
+        XCTAssertTrue(sup.isTimerRunning)
+        h.timerFire?()
+        XCTAssertEqual(hook.reinstalls.count, 1)
+        XCTAssertFalse(sup.isTimerRunning)
+        XCTAssertEqual(h.timerStops, 1)
+        // Event passes still check it.
+        sup.runPass(.wake)
+        XCTAssertEqual(hook.healthChecks.last, .wake)
+    }
+
+    /// Shift-snap self-healing (0.1.11 guarantee): a pointer-style hook that wants ticks is checked
+    /// on every 5 s tick and reinstalled on the first tick after it goes deaf, alongside any number
+    /// of event-only hooks; hooks are visited in registration order and dead hooks are pruned.
+    func testTickedHookHealsOnFirstTickAmongEventOnlyHooks() {
+        let h = Harness()
+        let sup = h.makeSupervisor()
+        XCTAssertLessThanOrEqual(HookSupervisor.checkInterval, 5)
+        var order: [String] = []
+        let pointer = FakeHook(name: "pointer-monitor", wantsTimerChecks: true)
+        pointer.onReinstall = { _, _ in order.append("pointer") }
+        var others: [FakeHook] = (0..<5).map { FakeHook(name: "event-\($0)", wantsTimerChecks: false) }
+        let late = FakeHook(name: "late", wantsTimerChecks: true)
+        late.onReinstall = { _, _ in order.append("late") }
+        sup.register(pointer)
+        others.forEach { sup.register($0) }
+        sup.register(late)
+        XCTAssertEqual(h.lastTimerInterval, HookSupervisor.checkInterval)
+
+        for _ in 0..<3 { h.timerFire?() }
+        XCTAssertEqual(pointer.healthChecks, [.timer, .timer, .timer])
+        XCTAssertTrue(pointer.reinstalls.isEmpty)
+        XCTAssertTrue(others.allSatisfy { $0.healthChecks.isEmpty })
+
+        pointer.health = .unhealthy(reason: "deaf-flags")
+        late.health = .unhealthy(reason: "x")
+        h.timerFire?()
+        XCTAssertEqual(order, ["pointer", "late"])
+        XCTAssertEqual(pointer.reinstalls.map(\.reason), ["deaf-flags"])
+
+        others.removeAll() // deallocates the event-only hooks
+        pointer.health = .healthy
+        h.timerFire?()
+        XCTAssertEqual(sup.registeredCount, 2)
+        XCTAssertTrue(sup.isTimerRunning)
+    }
 }

@@ -92,11 +92,14 @@ public final class HookSupervisor {
     }
 
     private struct Entry {
+        let id: Int
         weak var hook: SupervisedHook?
     }
 
     private let env: Environment
-    private var entries: [Int: Entry] = [:]
+    /// Registered hooks in registration (id) order. Rebuilt only on register / unregister / prune,
+    /// so a timer tick walks it without sorting or allocating.
+    private var entries: [Entry] = []
     private var nextId = 1
     private var stopTimer: Stop?
     private var stopObservers: Stop?
@@ -114,17 +117,18 @@ public final class HookSupervisor {
     /// Registers `hook` (weakly). Registering the same object again returns its existing token.
     @discardableResult
     public func register(_ hook: SupervisedHook) -> HookToken {
-        if let existing = entries.first(where: { $0.value.hook === hook }) { return HookToken(id: existing.key) }
+        if let existing = entries.first(where: { $0.hook === hook }) { return HookToken(id: existing.id) }
         let id = nextId
         nextId += 1
-        entries[id] = Entry(hook: hook)
+        entries.append(Entry(id: id, hook: hook))
         updateScheduling()
         return HookToken(id: id)
     }
 
     /// Unregisters a hook. nil and unknown tokens are ignored.
     public func unregister(_ token: HookToken?) {
-        guard let token, entries.removeValue(forKey: token.id) != nil else { return }
+        guard let token, let i = entries.firstIndex(where: { $0.id == token.id }) else { return }
+        entries.remove(at: i)
         policy.forget(hook: token.id)
         updateScheduling()
     }
@@ -132,7 +136,7 @@ public final class HookSupervisor {
     /// Call when a hook's `wantsTimerChecks` may have changed.
     public func hookStateChanged() { updateScheduling() }
 
-    public var registeredCount: Int { entries.values.filter { $0.hook != nil }.count }
+    public var registeredCount: Int { entries.reduce(0) { $0 + ($1.hook == nil ? 0 : 1) } }
     public var isTimerRunning: Bool { stopTimer != nil }
     public var areObserversInstalled: Bool { stopObservers != nil }
 
@@ -143,25 +147,28 @@ public final class HookSupervisor {
         guard !inPass else { return } // a reinstall that posts a screen change must not recurse
         inPass = true
         defer { inPass = false }
-        let pruned = pruneDeadHooks()
         let timer = trigger == .timer
-        // Timer ticks only visit hooks that asked for them; event-only hooks are untouched.
-        let live = entries.sorted { $0.key < $1.key }.compactMap { id, e -> (Int, SupervisedHook)? in
-            guard let h = e.hook, !timer || h.wantsTimerChecks else { return nil }
-            return (id, h)
-        }
-        for (id, hook) in live {
-            let name = hook.hookName
-            let why = trigger.rawValue
+        // Walk a snapshot of the stored array (copy-on-write: no copy unless a hook (un)registers
+        // during the pass). Timer ticks only visit hooks that asked for them; no sorting, no
+        // arrays, no strings on the healthy path.
+        let snapshot = entries
+        var sawDead = false
+        var reinstalled = false
+        for e in snapshot {
+            guard let hook = e.hook else { sawDead = true; continue }
+            guard !timer || hook.wantsTimerChecks else { continue }
             guard case .unhealthy(let reason) = hook.checkHealth(trigger) else {
-                policy.recordHealthy(hook: id)
+                policy.recordHealthy(hook: e.id)
                 continue
             }
+            let name = hook.hookName
+            let why = trigger.rawValue
             let now = env.now()
-            switch policy.decide(hook: id, trigger: trigger, now: now) {
+            switch policy.decide(hook: e.id, trigger: trigger, now: now) {
             case .allow:
                 let ok = hook.reinstall(trigger, reason: reason)
-                policy.recordReinstall(hook: id, success: ok, now: now)
+                policy.recordReinstall(hook: e.id, success: ok, now: now)
+                reinstalled = true
                 if ok {
                     log.notice("\(name, privacy: .public) reinstalled (trigger: \(why, privacy: .public), reason: \(reason, privacy: .public))")
                 } else {
@@ -175,29 +182,38 @@ public final class HookSupervisor {
                 break
             }
         }
-        for (_, hook) in live { hook.supervisorPassFinished(trigger) }
+        // wantsTimerChecks is re-read here; a hook that just stopped wanting ticks (a hot key that
+        // registered on retry) skips its pass-finished call, which no such hook implements.
+        for e in snapshot {
+            guard let hook = e.hook else { sawDead = true; continue }
+            guard !timer || hook.wantsTimerChecks else { continue }
+            hook.supervisorPassFinished(trigger)
+        }
         if !timer {
             NotificationCenter.default.post(name: Self.passNotification, object: self,
                                             userInfo: ["trigger": trigger.rawValue])
         }
-        // Scheduling only changes when hooks come or go (or say so via `hookStateChanged()`).
-        if pruneDeadHooks() || pruned || !timer { updateScheduling() }
+        // Scheduling only changes when hooks come or go, a reinstall may have changed a hook's
+        // wantsTimerChecks (e.g. a hot key that registered on retry), or on event passes.
+        let pruned = sawDead ? pruneDeadHooks() : false
+        if pruned || reinstalled || !timer { updateScheduling() }
     }
 
     @discardableResult
     private func pruneDeadHooks() -> Bool {
         var any = false
-        for (id, e) in entries where e.hook == nil {
-            entries[id] = nil
-            policy.forget(hook: id)
+        entries.removeAll { e in
+            guard e.hook == nil else { return false }
+            policy.forget(hook: e.id)
             any = true
+            return true
         }
         return any
     }
 
     /// Timer only while some live hook wants timer checks; observers while any hook is registered.
     private func updateScheduling() {
-        let live = entries.values.compactMap { $0.hook }
+        let live = entries.compactMap { $0.hook }
         if live.isEmpty {
             stopObservers?(); stopObservers = nil
         } else if stopObservers == nil {

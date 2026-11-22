@@ -59,8 +59,10 @@ public final class HotKey {
         id = HotKey.nextId
         HotKey.nextId += 1
         HotKey.handlers[id] = handler
-        _ = register()
+        let ok = register()
         token = HookSupervisor.shared.register(self)
+        // `wantsTimerChecks` needs `token`; start the retry timer for a failed registration.
+        if !ok { HookSupervisor.shared.hookStateChanged() }
     }
 
     deinit {
@@ -108,6 +110,9 @@ public final class HotKey {
 
 extension HotKey: SupervisedHook {
     public var hookName: String { "hotkey-\(id)" }
+    /// Carbon hot keys do not die silently once registered; only a failed registration needs the
+    /// timer's retries. Wake / session / screen passes still check every hot key.
+    public var wantsTimerChecks: Bool { token != nil && !isRegistered }
 
     public func checkHealth(_ trigger: HookTrigger) -> HookHealth {
         guard token != nil else { return .healthy } // unregistered on purpose
