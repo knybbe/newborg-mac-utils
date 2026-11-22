@@ -2,10 +2,11 @@ import AppKit
 
 /// The policy behind `PointerMonitor`, free of event taps and monitors so it can be soak-tested:
 /// maps raw events to `PointerMonitor.Event`s, re-enables a disabled drag-session tap, and drops the
-/// second copy of an event seen by more than one source (tap, local or global monitor). Main thread
-/// only; every step is O(1).
+/// second copy of an event seen by more than one source (tap, local or global monitor). Main actor
+/// only (it is owned by `PointerMonitor` and holds its callbacks); every step is O(1).
+@MainActor
 final class PointerEventPipeline {
-    enum Source { case tap, local, global }
+    enum Source: Sendable { case tap, local, global }
 
     /// Re-enables the event tap. Called synchronously from the tap callback.
     var reenableTap: () -> Void
@@ -16,7 +17,7 @@ final class PointerEventPipeline {
     /// Receives each accepted event exactly once.
     var sink: (PointerMonitor.Event) -> Void
 
-    private struct Key: Equatable { var kind: PointerMonitor.Kind; var timestamp: UInt64 }
+    private struct Key: Equatable, Sendable { var kind: PointerMonitor.Kind; var timestamp: UInt64 }
     /// Recently delivered events. Copies of one event from different sources arrive within a few
     /// events of each other, so a small ring is enough.
     private var recent: [Key?]
@@ -35,11 +36,11 @@ final class PointerEventPipeline {
     }
 
     /// macOS disables a tap on callback timeout or user input; both must be undone at once.
-    static func mustReenable(_ type: CGEventType) -> Bool {
+    nonisolated static func mustReenable(_ type: CGEventType) -> Bool {
         type == .tapDisabledByTimeout || type == .tapDisabledByUserInput
     }
 
-    static func kind(for type: CGEventType, keyCode: Int64) -> PointerMonitor.Kind? {
+    nonisolated static func kind(for type: CGEventType, keyCode: Int64) -> PointerMonitor.Kind? {
         switch type {
         case .leftMouseDown: return .down
         case .leftMouseDragged: return .dragged
@@ -52,7 +53,7 @@ final class PointerEventPipeline {
 
     /// Modifiers from the event itself. A mouse event with no flags falls back to the live state,
     /// never to a cached value.
-    static func modifiers(eventFlags: NSEvent.ModifierFlags, kind: PointerMonitor.Kind,
+    nonisolated static func modifiers(eventFlags: NSEvent.ModifierFlags, kind: PointerMonitor.Kind,
                           live: () -> NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
         let flags = eventFlags.intersection(.deviceIndependentFlagsMask)
         guard flags.isEmpty, kind.isMouse else { return flags }

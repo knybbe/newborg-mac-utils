@@ -2,6 +2,7 @@ import XCTest
 @testable import NewborgCore
 
 /// Enablement is owned by AppSettings; Window Menu must honour it via start/stop (tested at AppModel level by contract).
+@MainActor
 final class WindowMenuEnablementTests: XCTestCase {
     func testWindowMenuDefaultsOn() {
         let s = AppSettings()

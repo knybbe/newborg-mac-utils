@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class UpdaterTests: XCTestCase {
     func testOrdering() {
         XCTAssertLessThan(SemVer("1.2.3")!, SemVer("1.10.0")!)

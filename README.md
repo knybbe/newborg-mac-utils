@@ -38,6 +38,10 @@ Newborg asks only when you press *Allow…*; macOS grants them in System Setting
 
 `~/Library/Application Support/Newborg Mac Utils/` — `settings.json`, `layouts.json`, `display-profiles.json`. Atomic writes with a `.bak` last-known-good copy; corrupt files are never overwritten silently. No telemetry, no automatic update checks (*About & Updates → Check for Updates* reads `https://knybbe.github.io/newborg-labs/apple/newborg-mac-utils/version.json`).
 
+`~/Library/Logs/NewborgMacUtils/` — local crash and hang reports only (MetricKit diagnostics, main-thread hangs over 2 s, uncaught exceptions, `last-signal.log`); newest 30 files, at most 5 MB. Nothing is sent anywhere. *About & Updates → Open Logs Folder* opens it. Hook recoveries are logged to the unified log: `log show --last 1d --predicate 'subsystem == "fi.iki.kny.NewborgMacUtils"'`.
+
+Developer flags: `--perf-probe [seconds]` prints launch-to-ready, idle CPU and memory, then quits; `--simulate-hang <seconds>` blocks the main thread once to exercise the hang watchdog; `--show-settings [--settings-tab about] [--appearance light|dark] [--shot path]` screenshots Settings.
+
 ## Licence
 
 MIT. Screenshot model code is reused from MacScreenshot (MIT) — see [NOTICE.md](NOTICE.md). No third-party dependencies.

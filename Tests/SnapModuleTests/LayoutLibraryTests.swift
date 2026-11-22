@@ -2,6 +2,7 @@ import XCTest
 import NewborgCore
 @testable import SnapModule
 
+@MainActor
 final class LayoutLibraryTests: XCTestCase {
     let usable = PixelRect(x: 0, y: 50, width: 3840, height: 2110)
     var otherVendor: DisplayLayoutKey { var k = key4K; k.vendorId = 99; return k }

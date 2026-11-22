@@ -5,6 +5,7 @@ import NewborgCore
 /// Restores Zenbook Duo arrangements (Left, Right, Tent, Top strip) through public Quartz
 /// Display Services transactions. Remembers Kim's last confirmed choice per connected combination;
 /// it never claims to detect physical orientation.
+@MainActor
 public final class DisplaysModule: ObservableObject, AppModule {
     public let id = "displays"
     public let title = "Displays"
@@ -19,7 +20,7 @@ public final class DisplaysModule: ObservableObject, AppModule {
     @Published public private(set) var pendingConfirmation: PendingConfirmation?
     @Published public private(set) var awaitingDisconnect: String?
 
-    public struct PendingConfirmation: Equatable {
+    public struct PendingConfirmation: Equatable, Sendable {
         public var arrangement: Arrangement
         public var deadline: Date
     }
@@ -27,12 +28,13 @@ public final class DisplaysModule: ObservableObject, AppModule {
     private let backend: DisplayConfigBackend
     private let store: JSONFileStore<DisplayProfiles>
     private var settler = TopologySettler()
-    private var settleWork: DispatchWorkItem?
+    private let settleWork = MainWork()
     private var selfChangeUntil = Date.distantPast
     private var revertSnapshot: DisplaySnapshot?
     private var confirmTimer: Timer?
     private var tokens: [NSObjectProtocol] = []
     private var callbackRegistered = false
+    private var hookToken: HookToken?
     private lazy var identify = IdentifyOverlay()
     private lazy var confirmPanel = ConfirmPanelController()
 
@@ -51,12 +53,13 @@ public final class DisplaysModule: ObservableObject, AppModule {
     public func start() {
         guard !isRunning else { return }
         isRunning = true
-        let me = Unmanaged.passUnretained(self).toOpaque()
-        if CGDisplayRegisterReconfigurationCallback(displayReconfigured, me) == .success { callbackRegistered = true }
+        registerReconfigurationCallback()
         let ws = NSWorkspace.shared.notificationCenter
-        tokens.append(ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+        tokens.append(ws.addMainObserver(forName: NSWorkspace.didWakeNotification) { [weak self] in
             self?.noteTopologyEvent()
         })
+        // Event-only hook: re-registers the reconfiguration callback after a session switch or if lost.
+        hookToken = HookSupervisor.shared.register(self)
         refresh()
         lastCombination = combination
     }
@@ -64,13 +67,12 @@ public final class DisplaysModule: ObservableObject, AppModule {
     public func stop() {
         guard isRunning else { return }
         isRunning = false
-        if callbackRegistered {
-            CGDisplayRemoveReconfigurationCallback(displayReconfigured, Unmanaged.passUnretained(self).toOpaque())
-            callbackRegistered = false
-        }
+        HookSupervisor.shared.unregister(hookToken)
+        hookToken = nil
+        removeReconfigurationCallback()
         tokens.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
         tokens.removeAll()
-        settleWork?.cancel()
+        settleWork.cancel()
         settler.reset()
         // Leaving automation off never rearranges screens; an open confirmation keeps the new layout.
         confirmTimer?.invalidate()
@@ -92,13 +94,22 @@ public final class DisplaysModule: ObservableObject, AppModule {
 
     // MARK: Reconfiguration (callback only enqueues; work happens after the topology settles)
 
+    private func registerReconfigurationCallback() {
+        guard !callbackRegistered else { return }
+        let me = Unmanaged.passUnretained(self).toOpaque()
+        callbackRegistered = CGDisplayRegisterReconfigurationCallback(displayReconfigured, me) == .success
+    }
+
+    private func removeReconfigurationCallback() {
+        guard callbackRegistered else { return }
+        CGDisplayRemoveReconfigurationCallback(displayReconfigured, Unmanaged.passUnretained(self).toOpaque())
+        callbackRegistered = false
+    }
+
     fileprivate func noteTopologyEvent() {
         settler.note(eventAt: Date().timeIntervalSinceReferenceDate)
         guard let fire = settler.fireTime() else { return }
-        settleWork?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.settled() }
-        settleWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, fire - Date().timeIntervalSinceReferenceDate), execute: w)
+        settleWork.schedule(after: max(0, fire - Date().timeIntervalSinceReferenceDate)) { [weak self] in self?.settled() }
     }
 
     private var lastCombination: CombinationKey?
@@ -163,7 +174,7 @@ public final class DisplaysModule: ObservableObject, AppModule {
             selfChangeUntil = Date().addingTimeInterval(4)
             try DisplayArranger.apply(plan, backend: backend)
             revertSnapshot = before
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.verify(plan, manual: manual) }
+            asyncOnMain(after: 0.8) { [weak self] in self?.verify(plan, manual: manual) }
         } catch {
             status = (error as? LocalizedError)?.errorDescription ?? "The arrangement couldn’t be applied."
         }
@@ -192,7 +203,9 @@ public final class DisplaysModule: ObservableObject, AppModule {
         pendingConfirmation = PendingConfirmation(arrangement: a, deadline: deadline)
         confirmPanel.show(arrangement: a, deadline: deadline, onKeep: { [weak self] in self?.keep() }, onRevert: { [weak self] in self?.revert() })
         confirmTimer?.invalidate()
-        confirmTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in self?.revert() }
+        confirmTimer = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in
+            runOnMain { [weak self] in self?.revert() }
+        }
     }
 
     public func keep() {
@@ -221,14 +234,45 @@ public final class DisplaysModule: ObservableObject, AppModule {
             status = "Couldn’t undo automatically, so automatic restore was turned off. Use System Settings › Displays."
             Permissions.shared.openSettings(.displays)
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in self?.refresh() }
+        asyncOnMain(after: 0.8) { [weak self] in self?.refresh() }
     }
 
     public func diagnostics() -> String { IORegistryProbe.report(endpoints: endpoints) }
 }
 
+/// CoreGraphics may call this on any thread; it only enqueues onto the main actor.
 private func displayReconfigured(_ display: CGDirectDisplayID, _ flags: CGDisplayChangeSummaryFlags, _ user: UnsafeMutableRawPointer?) {
     guard let user, !flags.contains(.beginConfigurationFlag) else { return }
     let module = Unmanaged<DisplaysModule>.fromOpaque(user).takeUnretainedValue()
-    DispatchQueue.main.async { module.noteTopologyEvent() }
+    asyncOnMain { module.noteTopologyEvent() }
+}
+
+extension DisplaysModule: SupervisedHook {
+    public var hookName: String { "displays-reconfiguration" }
+    /// Event-only: no timer is started for this hook alone.
+    public var wantsTimerChecks: Bool { false }
+
+    public func checkHealth(_ trigger: HookTrigger) -> HookHealth {
+        guard isRunning else { return .healthy }
+        if !callbackRegistered { return .unhealthy(reason: "callback-not-registered") }
+        if trigger == .session { return .unhealthy(reason: "session") }
+        if tokens.isEmpty { return .unhealthy(reason: "observers-missing") }
+        return .healthy
+    }
+
+    /// Registers the reconfiguration callback again (after a session switch: remove, then add) and
+    /// the wake observer if it is missing. Wake itself is already handled by that observer.
+    @discardableResult
+    public func reinstall(_ trigger: HookTrigger, reason: String) -> Bool {
+        guard isRunning else { return true }
+        if trigger == .session { removeReconfigurationCallback() }
+        registerReconfigurationCallback()
+        if tokens.isEmpty {
+            tokens.append(NSWorkspace.shared.notificationCenter.addMainObserver(forName: NSWorkspace.didWakeNotification) { [weak self] in
+                self?.noteTopologyEvent()
+            })
+        }
+        if trigger == .session { noteTopologyEvent() } // screens may differ in this session
+        return callbackRegistered
+    }
 }

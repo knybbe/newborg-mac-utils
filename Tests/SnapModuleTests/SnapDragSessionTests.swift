@@ -4,6 +4,7 @@ import XCTest
 
 /// 0.1.10 bug: a cancel (mouse-up) while an AX read was in flight left `readInFlight` set forever,
 /// so Shift-drag never confirmed again until restart.
+@MainActor
 final class SnapDragSessionTests: XCTestCase {
     /// A session with the window resolved, ready to read.
     private func tracking(at now: TimeInterval = 10) -> SnapDragSession {

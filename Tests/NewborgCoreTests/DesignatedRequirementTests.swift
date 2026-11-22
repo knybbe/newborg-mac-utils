@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class DesignatedRequirementTests: XCTestCase {
     let sample = "938089C47BB3B3458D21A2DB7D59BE74AA4E5136"
 

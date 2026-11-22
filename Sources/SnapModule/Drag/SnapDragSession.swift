@@ -2,12 +2,12 @@ import CoreGraphics
 import Foundation
 
 /// The flags behind `SnapDragController`, free of AppKit UI and AX so they can be tested.
-/// Main thread only. Times are monotonic seconds passed in by the caller.
+/// A value type owned by the main-actor controller. Times are monotonic seconds passed in by the caller.
 ///
 /// Every exit path (`cancel()`, a stale or lost read) clears the in-flight AX read, so one read
 /// that completes after mouse-up can never block later drags.
-struct SnapDragSession {
-    enum Phase: Equatable {
+struct SnapDragSession: Sendable {
+    enum Phase: Equatable, Sendable {
         /// No button press being tracked.
         case idle
         /// Mouse-down seen; the window under the pointer is still being resolved.
@@ -19,7 +19,7 @@ struct SnapDragSession {
     }
 
     /// One AX frame read. Matched by identity on completion.
-    struct ReadTicket: Equatable {
+    struct ReadTicket: Equatable, Sendable {
         let generation: Int
         let startedAt: TimeInterval
         let serial: Int
@@ -27,9 +27,9 @@ struct SnapDragSession {
         let replacesLostRead: Bool
     }
 
-    enum ReadOutcome: Equatable { case moved, unchanged, resized, failed }
+    enum ReadOutcome: Equatable, Sendable { case moved, unchanged, resized, failed }
 
-    enum ReadAction: Equatable {
+    enum ReadAction: Equatable, Sendable {
         /// Stale ticket or session: nothing to do.
         case ignored
         /// Window not moved yet; keep tracking.
@@ -42,7 +42,7 @@ struct SnapDragSession {
         case cancel
     }
 
-    enum StuckReason: String { case noButton, timeout }
+    enum StuckReason: String, Sendable { case noButton, timeout }
 
     /// An in-flight read older than this is considered lost.
     static let readTimeout: TimeInterval = 1.0

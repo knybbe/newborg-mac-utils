@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Every feature module. `start`/`stop` are idempotent; stop removes all observers, hotkeys,
 /// monitors, timers and panels but keeps saved data.
+@MainActor
 public protocol AppModule: AnyObject {
     var id: String { get }
     var title: String { get }
@@ -12,7 +13,7 @@ public protocol AppModule: AnyObject {
     func stop()
 }
 
-public enum ModuleStatus: Equatable {
+public enum ModuleStatus: Equatable, Sendable {
     case off
     case ready
     case needsPermission(String)

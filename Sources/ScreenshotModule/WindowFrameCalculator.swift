@@ -5,7 +5,7 @@ import CoreGraphics
 
 /// Mathematical engine for calculating window position and dimension adjustments,
 /// ensuring windows fit on-screen while preserving proportions and shifting left/up as needed.
-public struct WindowFrameCalculator {
+public struct WindowFrameCalculator: Sendable {
 
     /// Calculates the optimal target frame (origin and size) on a screen.
     ///

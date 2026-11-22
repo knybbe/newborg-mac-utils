@@ -2,6 +2,7 @@ import AppKit
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class PointerEventPipelineTests: XCTestCase {
     let shift = UInt64(NSEvent.ModifierFlags.shift.rawValue)
 

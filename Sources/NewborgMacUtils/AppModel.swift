@@ -8,6 +8,7 @@ import SwiftUI
 import WindowMenuModule
 
 /// Composition root: owns the modules and starts/stops them from settings.
+@MainActor
 final class AppModel: ObservableObject {
     let settings = SettingsStore.shared
     let permissions = Permissions.shared
@@ -25,7 +26,8 @@ final class AppModel: ObservableObject {
         displays = DisplaysModule()
         if autoStart {
             settings.$settings.map(\.enabledModules).removeDuplicates().sink { [weak self] _ in
-                DispatchQueue.main.async { self?.applyEnablement() }
+                guard let self else { return }
+                asyncOnMain { self.applyEnablement() }
             }.store(in: &subs)
         }
         for m in [screenshot.objectWillChange, windowMenu.objectWillChange, snap.objectWillChange, displays.objectWillChange] {

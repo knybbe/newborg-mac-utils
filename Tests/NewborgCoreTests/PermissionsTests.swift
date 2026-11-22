@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class PermissionsTests: XCTestCase {
     func testAccessibilityBundleIdMatchesInfoPlist() {
         XCTAssertEqual(Permissions.accessibilityBundleId, "fi.iki.kny.NewborgMacUtils")

@@ -4,6 +4,7 @@ import XCTest
 
 /// The 0.1.6 always-on tap and local mouse monitor stopped the status-item popover receiving clicks.
 /// Idle hooks must never include either; they exist only during a snap drag.
+@MainActor
 final class PointerHookPlanTests: XCTestCase {
     let mouse: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged, .leftMouseUp]
 

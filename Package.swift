@@ -1,4 +1,4 @@
-// swift-tools-version: 5.9
+// swift-tools-version: 6.0
 // Newborg Mac Utils — MIT licensed. No third-party dependencies.
 import PackageDescription
 
@@ -9,7 +9,10 @@ let package = Package(
         .executable(name: "NewborgMacUtils", targets: ["NewborgMacUtils"])
     ],
     targets: [
-        .target(name: "NewborgCore", path: "Sources/NewborgCore"),
+        // Async-signal-safe fatal-signal recorder. C, because a signal handler must not touch the
+        // Swift runtime (allocation, retain/release, actor checks).
+        .target(name: "NewborgCrashC", path: "Sources/NewborgCrashC"),
+        .target(name: "NewborgCore", dependencies: ["NewborgCrashC"], path: "Sources/NewborgCore"),
         .target(name: "ScreenshotModule", dependencies: ["NewborgCore"], path: "Sources/ScreenshotModule"),
         .target(name: "WindowMenuModule", dependencies: ["NewborgCore"], path: "Sources/WindowMenuModule"),
         .target(name: "SnapModule", dependencies: ["NewborgCore"], path: "Sources/SnapModule"),
@@ -25,5 +28,5 @@ let package = Package(
         .testTarget(name: "SnapModuleTests", dependencies: ["SnapModule"], path: "Tests/SnapModuleTests"),
         .testTarget(name: "DisplaysModuleTests", dependencies: ["DisplaysModule"], path: "Tests/DisplaysModuleTests"),
     ],
-    swiftLanguageVersions: [.v5]
+    swiftLanguageModes: [.v6]
 )

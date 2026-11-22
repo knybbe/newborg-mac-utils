@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Pure description of one AX window candidate, so matching can be unit-tested without Accessibility.
-public struct AXWindowFacts: Equatable {
+public struct AXWindowFacts: Equatable, Sendable {
     public var role: String?
     public var subrole: String?
     public var title: String
@@ -28,7 +28,7 @@ public struct AXWindowFacts: Equatable {
 }
 
 /// One on-screen CG window, in the order `CGWindowListCopyWindowInfo` returns (front to back).
-public struct CGWindowFacts: Equatable {
+public struct CGWindowFacts: Equatable, Sendable {
     public var id: UInt32
     public var layer: Int
     public var alpha: Double
@@ -50,7 +50,7 @@ public struct CGWindowFacts: Equatable {
     }
 }
 
-public enum WindowTargetSource: String, Equatable {
+public enum WindowTargetSource: String, Equatable, Sendable {
     case axFocused
     case axMain
     case axWindowMatchingFrontCG
@@ -58,7 +58,7 @@ public enum WindowTargetSource: String, Equatable {
     case cgFront
 }
 
-public struct WindowTargetPick: Equatable {
+public struct WindowTargetPick: Equatable, Sendable {
     public var source: WindowTargetSource
     public var title: String
     public var frame: CGRect

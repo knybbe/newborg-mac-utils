@@ -28,6 +28,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 }
 
 /// Observable settings persisted atomically under Application Support.
+@MainActor
 public final class SettingsStore: ObservableObject {
     public static let shared = SettingsStore()
 

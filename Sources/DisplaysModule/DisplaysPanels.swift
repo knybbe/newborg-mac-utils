@@ -3,9 +3,10 @@ import NewborgCore
 import SwiftUI
 
 /// Large letters on each external screen during enrollment.
+@MainActor
 final class IdentifyOverlay {
     private var panels: [NSPanel] = []
-    private var work: DispatchWorkItem?
+    private let work = MainWork()
 
     func label(for e: Endpoint, in list: [Endpoint]) -> String {
         let sorted = list.sorted { ($0.bounds.minX, $0.bounds.minY) < ($1.bounds.minX, $1.bounds.minY) }
@@ -33,19 +34,18 @@ final class IdentifyOverlay {
             p.orderFrontRegardless()
             panels.append(p)
         }
-        let w = DispatchWorkItem { [weak self] in self?.hide() }
-        work = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: w)
+        work.schedule(after: 8) { [weak self] in self?.hide() }
     }
 
     func hide() {
-        work?.cancel()
+        work.cancel()
         panels.forEach { $0.orderOut(nil) }
         panels.removeAll()
     }
 }
 
 /// "Keep this arrangement?" with a visible 15-second countdown on the built-in/main screen.
+@MainActor
 final class ConfirmPanelController {
     private var panel: NSPanel?
 

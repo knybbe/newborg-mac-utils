@@ -111,6 +111,7 @@ public enum SystemSurface {
     /// Whether a system overlay is currently covering the session. Used so Window Menu does not
     /// show a strip over the Apps grid. A locked session (loginwindow frontmost) counts; Control
     /// Center becoming frontmost when the menu-bar extra is clicked does not.
+    @MainActor
     public static func isOverlayPresentOnScreen() -> Bool {
         if let app = NSWorkspace.shared.frontmostApplication,
            app.bundleIdentifier == "com.apple.loginwindow" { return true }

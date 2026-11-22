@@ -5,6 +5,7 @@ import SwiftUI
 
 /// `NewborgMacUtils --render-previews <dir>` draws the main UI offscreen to PNGs for design review
 /// and exits. It starts no modules, requests no permissions and shows no windows.
+@MainActor
 enum PreviewRenderer {
     static func runIfRequested() {
         let args = CommandLine.arguments

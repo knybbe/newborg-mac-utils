@@ -4,6 +4,7 @@ import NewborgCore
 import UniformTypeIdentifiers
 
 /// Persists the layout library to `layouts.json` and offers import/export through system panels.
+@MainActor
 public final class LayoutStore: ObservableObject {
     @Published public private(set) var library: LayoutLibrary
     @Published public private(set) var loadError: String?

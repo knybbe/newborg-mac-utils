@@ -5,7 +5,9 @@ import os
 /// Modifier-drag snapping. Listens (never consumes) to pointer events, confirms that a window is
 /// really being moved by watching its AX origin, previews the zone union under the pointer and
 /// commits exactly that rectangle on mouse-up while the modifier is still held.
-/// Session flags live in `SnapDragSession`; `PointerMonitor`'s watchdog resets a stuck session.
+/// Session flags live in `SnapDragSession`; `PointerMonitor`'s health pass (driven by
+/// `HookSupervisor`) resets a stuck session.
+@MainActor
 final class SnapDragController {
     private let store: LayoutStore
     private let settings: SettingsStore
@@ -13,7 +15,7 @@ final class SnapDragController {
     private var healthObserver: NSObjectProtocol?
     private let axQueue = DispatchQueue(label: "fi.iki.kny.NewborgMacUtils.snap-ax", qos: .userInteractive)
     private let log = Logger(subsystem: "fi.iki.kny.NewborgMacUtils", category: "snap")
-    private let clock: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    private let clock: @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
 
     // Session state (main thread).
     private var session = SnapDragSession()
@@ -37,8 +39,8 @@ final class SnapDragController {
     func start() {
         guard token == nil else { return }
         token = PointerMonitor.shared.subscribe { [weak self] in self?.handle($0) }
-        healthObserver = NotificationCenter.default.addObserver(
-            forName: PointerMonitor.healthCheckNotification, object: nil, queue: .main) { [weak self] _ in
+        healthObserver = NotificationCenter.default.addMainObserver(
+            forName: PointerMonitor.healthCheckNotification) { [weak self] in
             self?.healthCheck()
         }
     }
@@ -85,8 +87,8 @@ final class SnapDragController {
         guard AXIsProcessTrusted() else { return }
         let gen = session.begin(now: clock())
         axQueue.async { [weak self] in
-            guard let w = AXWindow.at(p), w.isSnappable, let f = w.frame else { return }
-            DispatchQueue.main.async {
+            guard self != nil, let w = AXWindow.at(p), w.isSnappable, let f = w.frame else { return }
+            asyncOnMain { [weak self] in
                 guard let self, self.session.windowResolved(gen: gen) else { return }
                 self.window = w
                 self.startFrame = f
@@ -103,8 +105,9 @@ final class SnapDragController {
         guard let ticket = session.shouldStartRead(now: now) else { return }
         if ticket.replacesLostRead { log.notice("Lost AX read (reason: timeout); starting a new one") }
         axQueue.async { [weak self] in
+            guard self != nil else { return }
             let f = w.frame
-            DispatchQueue.main.async {
+            asyncOnMain { [weak self] in
                 guard let self else { return }
                 switch self.session.readCompleted(ticket: ticket, outcome: SnapDragSession.outcome(start: start, current: f)) {
                 case .ignored, .none: break
@@ -163,7 +166,7 @@ final class SnapDragController {
         axQueue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
             guard w.isAlive else { return }
             let got = w.setFrame(target)
-            DispatchQueue.main.async {
+            asyncOnMain { [weak self] in
                 guard let self else { return }
                 if let got, abs(got.width - target.width) > 1 || abs(got.height - target.height) > 1 {
                     let px = d.geometry.pixelRect(for: got)

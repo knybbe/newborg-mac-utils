@@ -1,6 +1,7 @@
 import XCTest
 @testable import WindowMenuModule
 
+@MainActor
 final class WindowMenuTests: XCTestCase {
     func testShortcutDefaultsToCommand() {
         let k = ShortcutFormatter.keyEquivalent(cmdChar: "S", modifiers: 0)

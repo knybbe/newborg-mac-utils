@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class PopoverSizingTests: XCTestCase {
     func testTypicalContentFitsWithoutScroll() {
         // A 900pt-visible laptop screen must fit the tallest panel (~600pt) without scrolling.

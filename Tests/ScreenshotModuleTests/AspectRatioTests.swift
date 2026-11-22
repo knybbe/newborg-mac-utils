@@ -3,6 +3,7 @@
 import XCTest
 @testable import ScreenshotModule
 
+@MainActor
 final class AspectRatioTests: XCTestCase {
     
     func testAspectRatioCalculation() {

@@ -1,6 +1,7 @@
 import XCTest
 @testable import NewborgCore
 
+@MainActor
 final class SettingsWindowSizingTests: XCTestCase {
     let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
 
