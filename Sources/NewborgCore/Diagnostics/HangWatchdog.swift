@@ -5,10 +5,10 @@ import os
 ///
 /// A `CFRunLoopObserver` on the main run loop records when main wakes up (`afterWaiting`) and when
 /// it goes back to sleep (`beforeWaiting`): two lock-protected stores per run-loop wake-up, nothing
-/// while idle. A background utility timer runs `HangDetectorPolicy` only while main is awake: the
-/// first wake-up arms a one-shot check 1 s later (500 ms leeway), which re-arms itself while main is
-/// still busy or a hang is open, and disarms once main sleeps again — so an idle app costs no
-/// background wake-ups at all. A busy
+/// while idle. A background utility timer runs `HangDetectorPolicy` only while main stays awake: a
+/// wake-up arms a one-shot check 1 s later (500 ms leeway) and going back to sleep well under the
+/// threshold cancels it, so normal activity and an idle app cost no background wake-ups; the check
+/// re-arms itself while main is still busy or a hang is open. A busy
 /// period over 2 s is logged once (`os_log` fault + `hang` JSON report), with a main-thread stack
 /// sample from `/usr/bin/sample` at most once per 30 minutes; the final duration is logged when
 /// main recovers. Nothing here ever blocks or waits on the main thread.
@@ -51,8 +51,11 @@ final class HangMonitorCore: Sendable {
     private struct Main: Sendable {
         var busySince: TimeInterval?
         var lastCompleted: HangDetectorPolicy.Interval?
-        /// A check is scheduled (or running). Set by the main thread, cleared by the check.
+        /// A check is scheduled (or running). Set by the main thread, cleared by the check or by
+        /// the main thread when a busy period ends well under the threshold.
         var armed = false
+        /// A reported hang has not ended yet (set by the check).
+        var hangOpen = false
     }
 
     nonisolated static let checkInterval: DispatchTimeInterval = .seconds(1)
@@ -94,22 +97,40 @@ final class HangMonitorCore: Sendable {
         timerBox.withLockUnchecked { $0 }?.schedule(deadline: .now() + Self.checkInterval, repeating: .never, leeway: Self.checkLeeway)
     }
 
+    private func cancelCheck() {
+        timerBox.withLockUnchecked { $0 }?.schedule(deadline: .distantFuture, repeating: .never, leeway: Self.checkLeeway)
+    }
+
+    /// Same default as `HangDetectorPolicy().threshold`.
+    private let threshold = HangDetectorPolicy().threshold
+
     /// Main thread, on every run-loop wake-up and before every sleep.
     private func noteMainRunLoop(_ activity: CFRunLoopActivity) {
         let now = Self.now()
-        let arm = main.withLock { m -> Bool in
+        enum Step { case none, arm, disarm }
+        let step = main.withLock { m -> Step in
             if activity == .afterWaiting {
                 m.busySince = now
-                if m.armed { return false }
+                if m.armed { return .none }
                 m.armed = true
-                return true
-            } else {
-                if let s = m.busySince { m.lastCompleted = .init(start: s, end: now) }
-                m.busySince = nil
-                return false
+                return .arm
             }
+            let start = m.busySince
+            if let start { m.lastCompleted = .init(start: start, end: now) }
+            m.busySince = nil
+            // The usual case: main slept again long before a hang. Cancel the pending check so an
+            // idle app's occasional wake-ups (5 s supervisor tick, events) cost no background wake.
+            if m.armed, !m.hangOpen, let start, now - start <= threshold {
+                m.armed = false
+                return .disarm
+            }
+            return .none
         }
-        if arm { scheduleCheck() }
+        switch step {
+        case .arm: scheduleCheck()
+        case .disarm: cancelCheck()
+        case .none: break
+        }
     }
 
     /// Background queue, about once a second while main is awake.
@@ -123,6 +144,7 @@ final class HangMonitorCore: Sendable {
         // Disarm only under the lock and only if main is asleep, so a wake-up racing with this
         // check either sees `armed` cleared (and re-arms) or is still covered by the re-arm here.
         let again = main.withLock { m -> Bool in
+            m.hangOpen = hangOpen
             if hangOpen || m.busySince != nil || m.lastCompleted.map({ $0.start != snapshot.lastCompleted?.start }) == true {
                 return true
             }

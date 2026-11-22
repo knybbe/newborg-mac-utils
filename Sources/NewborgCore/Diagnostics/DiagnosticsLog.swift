@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// JSON crash / hang / MetricKit reports under `~/Library/Logs/NewborgMacUtils/`, named
+/// JSON crash / hang / exception reports under `~/Library/Logs/NewborgMacUtils/`, named
 /// `<kind>-<ISO 8601 UTC, basic format>.json` (e.g. `hang-20261122T101530.123Z.json`; the basic
 /// format avoids `:` in file names, which Finder shows as `/`).
 ///

@@ -5,14 +5,14 @@ import os
 /// Modifier-drag snapping. Listens (never consumes) to pointer events, confirms that a window is
 /// really being moved by watching its AX origin, previews the zone union under the pointer and
 /// commits exactly that rectangle on mouse-up while the modifier is still held.
-/// Session flags live in `SnapDragSession`; `PointerMonitor`'s health pass (driven by
-/// `HookSupervisor`) resets a stuck session.
+/// Session flags live in `SnapDragSession`; as a `HookSupervisor` hook it resets a stuck session on
+/// wake/session/screen passes and on timer ticks while a session is open (idle ticks skip it).
 @MainActor
 final class SnapDragController {
     private let store: LayoutStore
     private let settings: SettingsStore
     private var token: UUID?
-    private var healthObserver: NSObjectProtocol?
+    private var hookToken: HookToken?
     private let axQueue = DispatchQueue(label: "fi.iki.kny.NewborgMacUtils.snap-ax", qos: .userInteractive)
     private let log = Logger(subsystem: "fi.iki.kny.NewborgMacUtils", category: "snap")
     private let clock: @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -39,17 +39,14 @@ final class SnapDragController {
     func start() {
         guard token == nil else { return }
         token = PointerMonitor.shared.subscribe { [weak self] in self?.handle($0) }
-        healthObserver = NotificationCenter.default.addMainObserver(
-            forName: PointerMonitor.healthCheckNotification) { [weak self] in
-            self?.healthCheck()
-        }
+        hookToken = HookSupervisor.shared.register(self)
     }
 
     func stop() {
         PointerMonitor.shared.unsubscribe(token)
         token = nil
-        if let healthObserver { NotificationCenter.default.removeObserver(healthObserver) }
-        healthObserver = nil
+        HookSupervisor.shared.unregister(hookToken)
+        hookToken = nil
         cancel()
     }
 
@@ -177,4 +174,16 @@ final class SnapDragController {
             }
         }
     }
+}
+
+extension SnapDragController: SupervisedHook {
+    var hookName: String { "snap-drag-session" }
+    /// Only an open session can go stale; read on every tick, so no state-change call is needed
+    /// (PointerMonitor keeps the timer running while snapping is on).
+    var wantsTimerChecks: Bool { session.phase != .idle }
+    /// The session is not an OS hook; stuck-state recovery runs unthrottled in `supervisorPassFinished`.
+    func checkHealth(_ trigger: HookTrigger) -> HookHealth { .healthy }
+    @discardableResult
+    func reinstall(_ trigger: HookTrigger, reason: String) -> Bool { true }
+    func supervisorPassFinished(_ trigger: HookTrigger) { healthCheck() }
 }

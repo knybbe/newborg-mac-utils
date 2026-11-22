@@ -11,7 +11,7 @@ extern "C" {
 /// Installs handlers for SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGTRAP and SIGFPE that append one
 /// fixed-format line to `path` using only async-signal-safe calls, then chain to the previous
 /// handler (if it was a function), restore SIG_DFL and re-raise, so the process still dies with
-/// the original signal and ReportCrash / MetricKit see a normal crash.
+/// the original signal and ReportCrash sees a normal crash.
 ///
 /// The file is opened here (O_WRONLY | O_CREAT | O_APPEND); a file larger than 256 KB is
 /// truncated first. Idempotent: later calls return the first result.

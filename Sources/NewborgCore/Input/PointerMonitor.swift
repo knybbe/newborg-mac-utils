@@ -48,14 +48,10 @@ struct PointerHookPlan: Equatable, Sendable {
 /// wake, session switch and screen changes, the idle monitors are reinstalled if the system saw
 /// modifier changes that we did not (`PointerHealthPolicy`), or unconditionally after
 /// wake/session/screen notifications; a drag tap is re-enabled or recreated; then
-/// `healthCheckNotification` is posted so subscribers can drop stuck state. No extra hooks are
-/// added in idle.
+/// no extra hooks are added in idle.
 @MainActor
 public final class PointerMonitor: SupervisedHook {
     public static let shared = PointerMonitor()
-
-    /// Posted on the main thread after each supervisor pass while subscribed.
-    nonisolated public static let healthCheckNotification = Notification.Name("fi.iki.kny.NewborgMacUtils.PointerMonitor.healthCheck")
 
     public enum Kind: Sendable { case down, dragged, up, flags, escape }
 
@@ -241,11 +237,11 @@ public final class PointerMonitor: SupervisedHook {
         return globalMonitor != nil && localMonitor != nil
     }
 
-    /// The drag tap is checked on every pass (never throttled), then subscribers are told.
+    /// The drag tap is checked on every pass (never throttled). Subscribers with state that can go
+    /// stale (SnapDragController) are supervised hooks themselves.
     public func supervisorPassFinished(_ trigger: HookTrigger) {
         guard !handlers.isEmpty else { return }
         checkTap()
-        NotificationCenter.default.post(name: Self.healthCheckNotification, object: self)
     }
 
     /// Revives the drag tap during a drag: recreated if its port died (or it is missing), re-enabled

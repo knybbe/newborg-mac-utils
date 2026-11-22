@@ -9,18 +9,20 @@ import os
 ///   then the previous handler runs and the process terminates as before.
 /// * Fatal signals: handled in C (`NewborgCrashC`), which appends one line to
 ///   `last-signal.log` with async-signal-safe calls only and re-raises, so ReportCrash and
-///   MetricKit still get a normal crash report.
+///   the system crash report (harvested by `CrashReportHarvester`) is still written.
 public enum CrashReporter {
+    /// Plain path (no FileManager / DiagnosticsLog setup on the launch path).
+    static var logDirectoryPath: String { NSHomeDirectory() + "/Library/Logs/NewborgMacUtils" }
     public static var signalLogURL: URL {
-        DiagnosticsLog.defaultDirectory.appendingPathComponent("last-signal.log")
+        URL(fileURLWithPath: logDirectoryPath + "/last-signal.log")
     }
 
-    /// Installs both handlers. Cheap (one mkdir, one open, a few sigaction calls); call at the very
-    /// start of launch. Idempotent.
+    /// Installs both handlers. Cheap (one mkdir, one open, a few sigaction calls); called right
+    /// after launch is ready. Idempotent.
     @MainActor
     public static func install() {
         guard nmu_crash_is_installed() == 0 else { return }
-        DiagnosticsLog.shared.ensureDirectory()
+        _ = mkdir(logDirectoryPath, 0o755) // EEXIST is fine; ~/Library/Logs always exists
         if nmu_crash_install(signalLogURL.path) != 0 {
             Logger(subsystem: "fi.iki.kny.NewborgMacUtils", category: "diagnostics")
                 .error("Crash signal log could not be opened; signals are still re-raised")

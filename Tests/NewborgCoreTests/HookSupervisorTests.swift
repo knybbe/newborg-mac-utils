@@ -81,6 +81,33 @@ final class HookSupervisorTests: XCTestCase {
         var triggers: [String] = []
     }
 
+    /// Idle-cost guard: timer ticks visit only hooks that want them and post no notification.
+    func testTimerTickSkipsEventOnlyHooksAndPostsNothing() {
+        let h = Harness()
+        let sup = h.makeSupervisor()
+        let recorder = NotificationRecorder()
+        let token = NotificationCenter.default.addObserver(forName: HookSupervisor.passNotification, object: sup, queue: nil) { note in
+            let trigger = note.userInfo?["trigger"] as? String
+            runOnMain { if let trigger { recorder.triggers.append(trigger) } }
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        let ticking = FakeHook(name: "ticking", wantsTimerChecks: true)
+        let eventOnly = FakeHook(name: "event-only", wantsTimerChecks: false)
+        sup.register(ticking)
+        sup.register(eventOnly)
+
+        sup.runPass(.timer)
+        XCTAssertEqual(ticking.healthChecks, [.timer])
+        XCTAssertTrue(eventOnly.healthChecks.isEmpty)
+        XCTAssertTrue(eventOnly.passFinishedTriggers.isEmpty)
+        XCTAssertTrue(recorder.triggers.isEmpty)
+
+        sup.runPass(.wake)
+        XCTAssertEqual(eventOnly.healthChecks, [.wake])
+        XCTAssertEqual(recorder.triggers, [HookTrigger.wake.rawValue])
+        XCTAssertGreaterThanOrEqual(HookSupervisor.checkTolerance, HookSupervisor.checkInterval * 0.5)
+    }
+
     func testTimerAndObserversLifecycle() {
         let h = Harness()
         let sup = h.makeSupervisor()

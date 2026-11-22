@@ -12,8 +12,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var outsideClickMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Crash handlers first: synchronous, a few syscalls.
-        CrashReporter.install()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let b = statusItem.button {
             b.image = NSImage(systemSymbolName: "rectangle.3.group", accessibilityDescription: "Newborg Mac Utils")
@@ -50,13 +48,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         PerfProbe.simulateHangIfRequested()
     }
 
-    /// Hang watchdog, MetricKit and log rotation start shortly after launch, off the launch path
-    /// (rotation runs on the diagnostics utility queue).
+    /// Diagnostics stay off the launch path: crash handlers, the hang watchdog and the system
+    /// crash-report import start after the app is ready (rotation runs after each report write).
     private func startDiagnosticsAfterLaunch() {
-        DiagnosticsLog.shared.rotate()
         asyncOnMain(after: 0.5) {
+            CrashReporter.install()
             HangWatchdog.shared.start()
-            MetricKitReporter.shared.start()
+            CrashReportHarvester.harvestSoon()
         }
     }
 

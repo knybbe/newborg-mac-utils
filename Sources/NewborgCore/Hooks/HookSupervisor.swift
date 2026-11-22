@@ -37,11 +37,12 @@ public struct HookToken: Hashable, Sendable {
 public final class HookSupervisor {
     public static let shared = HookSupervisor()
 
-    /// Posted on the main thread after every pass. `userInfo["trigger"]` is the `HookTrigger` raw value.
+    /// Posted on the main thread after every wake / session / screen pass (never on timer ticks, to
+    /// keep the idle path allocation-free). `userInfo["trigger"]` is the `HookTrigger` raw value.
     nonisolated public static let passNotification = Notification.Name("fi.iki.kny.NewborgMacUtils.HookSupervisor.pass")
 
     nonisolated public static let checkInterval: TimeInterval = 5
-    nonisolated public static let checkTolerance: TimeInterval = 2
+    nonisolated public static let checkTolerance: TimeInterval = 2.5 // 50%: lets macOS coalesce wake-ups
 
     /// Stops a running timer or observer set.
     public typealias Stop = @MainActor () -> Void
@@ -142,8 +143,13 @@ public final class HookSupervisor {
         guard !inPass else { return } // a reinstall that posts a screen change must not recurse
         inPass = true
         defer { inPass = false }
-        pruneDeadHooks()
-        let live = entries.sorted { $0.key < $1.key }.compactMap { id, e in e.hook.map { (id, $0) } }
+        let pruned = pruneDeadHooks()
+        let timer = trigger == .timer
+        // Timer ticks only visit hooks that asked for them; event-only hooks are untouched.
+        let live = entries.sorted { $0.key < $1.key }.compactMap { id, e -> (Int, SupervisedHook)? in
+            guard let h = e.hook, !timer || h.wantsTimerChecks else { return nil }
+            return (id, h)
+        }
         for (id, hook) in live {
             let name = hook.hookName
             let why = trigger.rawValue
@@ -170,17 +176,23 @@ public final class HookSupervisor {
             }
         }
         for (_, hook) in live { hook.supervisorPassFinished(trigger) }
-        NotificationCenter.default.post(name: Self.passNotification, object: self,
-                                        userInfo: ["trigger": trigger.rawValue])
-        pruneDeadHooks()
-        updateScheduling()
+        if !timer {
+            NotificationCenter.default.post(name: Self.passNotification, object: self,
+                                            userInfo: ["trigger": trigger.rawValue])
+        }
+        // Scheduling only changes when hooks come or go (or say so via `hookStateChanged()`).
+        if pruneDeadHooks() || pruned || !timer { updateScheduling() }
     }
 
-    private func pruneDeadHooks() {
+    @discardableResult
+    private func pruneDeadHooks() -> Bool {
+        var any = false
         for (id, e) in entries where e.hook == nil {
             entries[id] = nil
             policy.forget(hook: id)
+            any = true
         }
+        return any
     }
 
     /// Timer only while some live hook wants timer checks; observers while any hook is registered.
