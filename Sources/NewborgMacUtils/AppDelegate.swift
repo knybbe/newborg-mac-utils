@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         if !model.settings.settings.onboardingCompleted { showOnboarding() }
         PerfProbe.startIfRequested()
+        PerfProbe.simulateHangIfRequested()
     }
 
     /// Hang watchdog, MetricKit and log rotation start shortly after launch, off the launch path
@@ -170,6 +171,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 task.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
                 task.arguments = ["-l", String(w.windowNumber), "-x", shot]
                 try? task.run(); task.waitUntilExit()
+                // Without Screen Recording, screencapture writes nothing: render the window's own
+                // view hierarchy instead (no permission needed; omits the title-bar chrome).
+                if !FileManager.default.fileExists(atPath: shot), let view = w.contentView?.superview ?? w.contentView,
+                   let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot))
+                    print("SETTINGS_SHOT rendered-in-process")
+                }
                 exit(ok ? 0 : 1)
             }
         }

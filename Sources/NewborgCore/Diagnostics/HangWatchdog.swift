@@ -140,7 +140,7 @@ final class HangMonitorCore: Sendable {
             if sample {
                 // Sampling takes ~1–2 s; keep the check queue free meanwhile.
                 DispatchQueue.global(qos: .utility).async { [self] in
-                    let text = Self.sampleMainThread(timeout: 5)
+                    let text = Self.sampleMainThread(timeout: 15) // first-run symbolication can take several seconds
                     var info = DiagnosticsLog.baseInfo(kind: "hang")
                     info["phase"] = "started"
                     info["durationSoFar"] = duration

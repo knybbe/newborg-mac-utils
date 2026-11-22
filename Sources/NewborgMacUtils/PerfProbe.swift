@@ -6,6 +6,20 @@ import NewborgCore
 /// run-loop turn after didFinishLaunching), then idle CPU% and memory over the window, then exits.
 /// Hidden developer flag; does nothing unless passed.
 enum PerfProbe {
+    /// `--simulate-hang <seconds>`: blocks the main thread once, 2 s after launch, then exits 6 s
+    /// later, so the hang watchdog's report can be checked end to end. Developer flag only.
+    static func simulateHangIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--simulate-hang") else { return }
+        let seconds = args.indices.contains(i + 1) ? (Double(args[i + 1]) ?? 3) : 3
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            print("HANG_SIM blocking main for \(seconds) s")
+            Thread.sleep(forTimeInterval: seconds)
+            print("HANG_SIM done")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { exit(0) }
+        }
+    }
+
     static func startIfRequested() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--perf-probe") else { return }

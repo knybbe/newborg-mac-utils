@@ -50,7 +50,7 @@ final class DisplaysEngineTests: XCTestCase {
         let p = try ArrangementPlanner.plan(.tent, builtin: builtin, connection: .both(upper: upper, lower: lower))
         XCTAssertEqual(p.mirrors[8], .some(7))
         XCTAssertEqual(p.mirrors[7], .some(nil))
-        XCTAssertNil(p.mirrors[1])
+        XCTAssertFalse(p.mirrors.keys.contains(1))
         XCTAssertEqual(p.origins[7], CGPoint(x: 1512, y: 0))
     }
 
