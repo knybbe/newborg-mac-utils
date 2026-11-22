@@ -42,6 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return
         }
         if !model.settings.settings.onboardingCompleted { showOnboarding() }
+        PerfProbe.startIfRequested()
     }
 
     func applicationWillTerminate(_ notification: Notification) { model.stopAll() }
