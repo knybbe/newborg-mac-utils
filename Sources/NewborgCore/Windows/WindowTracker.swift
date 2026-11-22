@@ -22,7 +22,6 @@ public final class WindowTracker: ObservableObject {
     private var workspaceTokens: [NSObjectProtocol] = []
     private var refreshPending = false
     private var hookToken: HookToken?
-    private var timerPasses = 0
     public private(set) var lastApp: NSRunningApplication?
 
     private init() {}
@@ -149,7 +148,10 @@ public final class WindowTracker: ObservableObject {
 
 extension WindowTracker: SupervisedHook {
     public var hookName: String { "window-tracker" }
-    nonisolated static let deepCheckEvery = 6
+    /// Event-only: activation notifications reattach the observer, and wake / session passes
+    /// recreate it. A periodic deep check (AX trust + frontmost lookup) measurably cost idle CPU
+    /// versus 0.1.11, which had none.
+    public var wantsTimerChecks: Bool { false }
 
     /// A normal app (not Newborg, not a system surface) is frontmost: the one we should observe.
     private var frontmostTarget: NSRunningApplication? {
@@ -163,23 +165,8 @@ extension WindowTracker: SupervisedHook {
         switch trigger {
         case .wake, .screensWake: return .unhealthy(reason: "wake")
         case .session: return .unhealthy(reason: "session")
-        case .screens: return .healthy // modules already refresh on screen changes
-        case .timer:
-            // Activation notifications reattach the observer anyway; a deep check every 6th timer
-            // pass (~30 s) is enough and keeps the idle cost of the 5 s supervisor timer at ~0.
-            timerPasses &+= 1
-            guard timerPasses % Self.deepCheckEvery == 0 else { return .healthy }
+        case .screens, .timer: return .healthy // screens: modules refresh; timer: not ticked
         }
-        guard AXIsProcessTrusted() else { return .healthy } // nothing can be observed yet
-        if let front = frontmostTarget, front.processIdentifier != observedPid { return .unhealthy(reason: "missed-activation") }
-        guard let obs = observer else {
-            return lastApp == nil ? .healthy : .unhealthy(reason: "observer-missing")
-        }
-        if let app = lastApp, app.isTerminated { return .unhealthy(reason: "app-gone") }
-        if !CFRunLoopContainsSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes) {
-            return .unhealthy(reason: "source-missing")
-        }
-        return .healthy
     }
 
     /// Recreates the observer for the current frontmost app (or the last one), then refreshes.
