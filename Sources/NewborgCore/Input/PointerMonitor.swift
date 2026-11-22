@@ -203,6 +203,15 @@ public final class PointerMonitor: SupervisedHook {
         dragLocalMonitor = nil
     }
 
+    /// Self-test only (`--selftest-pointer-heal`): silently drops the idle monitors the way macOS
+    /// can, leaving no trace the supervisor could see except missed modifier events.
+    public func _selfTestSilenceIdleMonitors() {
+        for m in [globalMonitor, localMonitor].compactMap({ $0 }) { NSEvent.removeMonitor(m) }
+        globalMonitor = nil
+        localMonitor = nil
+    }
+    public var _selfTestIdleMonitorsInstalled: Bool { globalMonitor != nil && localMonitor != nil }
+
     private func reenableTap() {
         guard let tap else { return }
         CGEvent.tapEnable(tap: tap, enable: true)
