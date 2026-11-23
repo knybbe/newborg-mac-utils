@@ -84,6 +84,8 @@ struct GeneralSettings: View {
                             Text(m.summary).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    // Fill the row so every switch lines up on the right edge.
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.switch)
                 if m.id != model.modules.last?.id { Divider() }
@@ -120,15 +122,19 @@ struct KeyboardSettings: View {
                         Text("Caps2Ctrl").font(.body.weight(.semibold))
                         Text("Make Caps Lock work as Control on your keyboards. Uses the same setting as System Settings › Keyboard › Modifier Keys.")
                             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        if let note = caps2ctrl.note {
+                            // Under the description, aligned with the title.
+                            Text(note).font(.caption)
+                                .foregroundStyle((caps2ctrl.status?.failed ?? 0) > 0 ? Color.orange : Color.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 2)
+                        }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .toggleStyle(.switch)
             .disabled(caps2ctrl.busy)
-            if let note = caps2ctrl.note {
-                Text(note).font(.caption).foregroundStyle((caps2ctrl.status?.failed ?? 0) > 0 ? Color.orange : Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .onAppear { caps2ctrl.refresh() }
     }
