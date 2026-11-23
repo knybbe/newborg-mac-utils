@@ -1,5 +1,6 @@
 import AppKit
 
+Caps2CtrlCLI.runIfRequested()
 PreviewRenderer.runIfRequested()
 
 let app = NSApplication.shared
