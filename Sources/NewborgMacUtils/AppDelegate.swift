@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             _ = WindowDiagnostics.write(to: path)
         }
         startDiagnosticsAfterLaunch()
+        startCaps2CtrlAfterLaunch()
         if CommandLine.arguments.contains("--show-settings") {
             showSettingsGeometryProbeAndExit()
             return
@@ -56,6 +57,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             HangWatchdog.shared.start()
             CrashReportHarvester.harvestSoon()
         }
+    }
+
+    /// Caps2Ctrl auto-apply: nothing at all (no object, no notification port, no timer) unless
+    /// the user turned it on in Settings; then a background apply + keyboard-attach watch after ready.
+    private func startCaps2CtrlAfterLaunch() {
+        guard model.settings.settings.caps2ctrl.autoApply else { return }
+        asyncOnMain(after: 2) { [weak self] in self?.model.caps2ctrl.startAutoApply() }
     }
 
     func applicationWillTerminate(_ notification: Notification) { model.stopAll() }

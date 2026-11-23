@@ -1,6 +1,6 @@
 # Newborg Mac Utils
 
-One small macOS 13+ menu bar app with four tools:
+One small macOS 13+ menu bar app with four tools and a keyboard switch:
 
 | | |
 |---|---|
@@ -8,8 +8,9 @@ One small macOS 13+ menu bar app with four tools:
 | **Window Menu** | The app's menus on the focused window's title bar, next to the traffic lights. Hover/click the pill or press **⌃⌥M**. Clean-room MIT rewrite of the MacWinMenu idea. |
 | **Snap** | Hold **⇧ Shift** while dragging a window to drop it into zones. Drop on the line between zones (or a junction) to fill the combined rectangle. Zones are **exact pixel rectangles per screen model and mode** — identical monitors share layouts, and layouts copy only between screens of the same size and scaling. Full-screen overlay editor with linked edges, magnetic snapping to zones and windows, split/merge, equal widths/heights and numeric entry. |
 | **Displays** | Zenbook Duo arrangements: **Left**, **Right**, **Tent** (both Duo screens mirror) and **Top Strip** (upper screen above the MacBook). Public Quartz Display Services transactions, 15-second Keep/Go Back confirmation, remembered per set of connected screens. |
+| **Caps2Ctrl** | *Settings → General → Keyboard*: make Caps Lock work as Control on your keyboards. Uses the same per-keyboard setting as System Settings › Keyboard › Modifier Keys, keeps your other modifier mappings, and turning it off puts back what was there before. Off by default. See [docs/caps2ctrl.md](docs/caps2ctrl.md). |
 
-Status: **v0.1 (development)** — see [the plan](docs/superpowers/plans/2026-11-07-newborg-mac-utils-v0.1.md) and [spec](docs/superpowers/specs/2026-11-06-newborg-mac-utils-design.md).
+Status: **v0.1.13 (development)** — see [the plan](docs/superpowers/plans/2026-11-07-newborg-mac-utils-v0.1.md) and [spec](docs/superpowers/specs/2026-11-06-newborg-mac-utils-design.md).
 
 ## Build
 
@@ -32,11 +33,11 @@ Nothing is installed, no permissions are reset and quarantine is never stripped 
 * **Accessibility** — move/resize windows, read app menus (Window Menu, Snap, Screenshot resize).
 * **Screen Recording** — only for window screenshots.
 
-Newborg asks only when you press *Allow…*; macOS grants them in System Settings.
+Newborg asks only when you press *Allow…*; macOS grants them in System Settings. Caps2Ctrl needs no permission (it reads keyboards from the IORegistry, not through Input Monitoring).
 
 ## Data
 
-`~/Library/Application Support/Newborg Mac Utils/` — `settings.json`, `layouts.json`, `display-profiles.json`. Atomic writes with a `.bak` last-known-good copy; corrupt files are never overwritten silently. No telemetry, no automatic update checks (*About & Updates → Check for Updates* reads `https://knybbe.github.io/newborg-labs/apple/newborg-mac-utils/version.json`).
+`~/Library/Application Support/Newborg Mac Utils/` — `settings.json`, `layouts.json`, `display-profiles.json`. Atomic writes with a `.bak` last-known-good copy; corrupt files are never overwritten silently. Caps2Ctrl remembers each keyboard's original Caps Lock mapping in the app's own defaults (`defaults read fi.iki.kny.NewborgMacUtils caps2ctrl.stash`); the mapping itself is the system's `-currentHost` preference. No telemetry, no automatic update checks (*About & Updates → Check for Updates* reads `https://knybbe.github.io/newborg-labs/apple/newborg-mac-utils/version.json`).
 
 `~/Library/Logs/NewborgMacUtils/` — local crash and hang reports only (copies of this app's system crash/hang reports from `~/Library/Logs/DiagnosticReports`, main-thread hangs over 2 s, uncaught exceptions, `last-signal.log`); newest 30 files, at most 5 MB. Nothing is sent anywhere. *About & Updates → Open Logs Folder* opens it. Hook recoveries are logged to the unified log: `log show --last 1d --predicate 'subsystem == "fi.iki.kny.NewborgMacUtils"'`.
 

@@ -12,6 +12,23 @@ public enum SnapModifier: String, Codable, CaseIterable, Sendable, Identifiable 
     }
 }
 
+/// Caps2Ctrl preferences (`settings.json` → `caps2ctrl`). The keyboard mappings themselves live in
+/// the system preference; this only says whether Newborg keeps applying them.
+public struct Caps2CtrlSettings: Codable, Equatable, Sendable {
+    /// True after the user turned Caps2Ctrl on in Newborg, false after they turned it off. Only
+    /// while true does Newborg apply it at launch and to newly connected keyboards.
+    public var autoApply = false
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        autoApply = try c.decodeIfPresent(Bool.self, forKey: .autoApply) ?? false
+    }
+
+    private enum CodingKeys: String, CodingKey { case autoApply }
+}
+
 /// `settings.json`.
 public struct AppSettings: Codable, Equatable, Sendable {
     public var schemaVersion = 1
@@ -21,8 +38,28 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var playSounds = true
     public var showSnapDimensions = true
     public var onboardingCompleted = false
+    public var caps2ctrl = Caps2CtrlSettings()
 
     public init() {}
+
+    /// Missing keys take their defaults, so a `settings.json` from an older version (without a
+    /// newer key such as `caps2ctrl`) still loads instead of being reported as unreadable.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings()
+        schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? d.schemaVersion
+        enabledModules = try c.decodeIfPresent([String: Bool].self, forKey: .enabledModules) ?? d.enabledModules
+        snapModifier = try c.decodeIfPresent(SnapModifier.self, forKey: .snapModifier) ?? d.snapModifier
+        menuHotKey = try c.decodeIfPresent(HotKey.Combo.self, forKey: .menuHotKey) ?? d.menuHotKey
+        playSounds = try c.decodeIfPresent(Bool.self, forKey: .playSounds) ?? d.playSounds
+        showSnapDimensions = try c.decodeIfPresent(Bool.self, forKey: .showSnapDimensions) ?? d.showSnapDimensions
+        onboardingCompleted = try c.decodeIfPresent(Bool.self, forKey: .onboardingCompleted) ?? d.onboardingCompleted
+        caps2ctrl = try c.decodeIfPresent(Caps2CtrlSettings.self, forKey: .caps2ctrl) ?? d.caps2ctrl
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, enabledModules, snapModifier, menuHotKey, playSounds, showSnapDimensions, onboardingCompleted, caps2ctrl
+    }
 
     public func isEnabled(_ module: String) -> Bool { enabledModules[module] ?? true }
 }

@@ -41,3 +41,13 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 - [ ] Top Strip: upper centred above the MacBook; instruction to switch off/unplug the lower screen.
 - [ ] Automatic restore: unplug/replug restores the kept arrangement once (no fighting manual System Settings changes); Undo works.
 - [ ] Copy Display Diagnostics with the Duo connected via each port/cable; compare framebuffer paths across replug/sleep/reboot (port-fingerprint study).
+
+## Caps2Ctrl (0.1.13)
+- [ ] Before: save `defaults -currentHost read -g > /tmp/global-before.txt` and `hidutil list` for comparison.
+- [ ] Settings › General shows the Keyboard card; light and dark look like the other cards. With 2 of 4 keyboards mapped the toggle is Off and says “On for 2 of 4 connected keyboards.” No Input Monitoring prompt appears.
+- [ ] Turn Caps2Ctrl on: Caps Lock acts as Control at once on every connected keyboard (internal, Razer, Logitech receiver, AX68004). System Settings › Modifier Keys shows Control for Caps Lock on each.
+- [ ] Other mappings unchanged: `defaults -currentHost read -g com.apple.keyboard.modifiermapping.5426-620-0` still has the fn pair and the identity pair, same order; the 1133-50504 and 5426-550 keys (disconnected) are byte-identical to before.
+- [ ] Connect a keyboard that has no mapping while Caps2Ctrl is on: within ~2 s Caps Lock is Control on it.
+- [ ] Quit and relaunch with Caps2Ctrl on: `--perf-probe` ready time unchanged; mappings re-checked in the background.
+- [ ] Turn Caps2Ctrl off: Caps Lock is Caps Lock again on every connected keyboard; keys that did not exist before are gone; `diff` against `/tmp/global-before.txt` shows only the Caps entries Newborg found already on (internal, Razer 620). `defaults read fi.iki.kny.NewborgMacUtils caps2ctrl.stash` is empty/absent.
+- [ ] With Caps2Ctrl off: `--perf-probe` ready time and idle CPU match 0.1.12.

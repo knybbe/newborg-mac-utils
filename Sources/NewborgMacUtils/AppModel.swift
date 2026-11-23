@@ -17,6 +17,8 @@ final class AppModel: ObservableObject {
     let snap: SnapModule
     let displays: DisplaysModule
     var modules: [AppModule] { [screenshot, windowMenu, snap, displays] }
+    /// Created on first use (General tab, or launch when auto-apply is on) — nothing at launch otherwise.
+    lazy var caps2ctrl = Caps2CtrlController(settings: settings)
     private var subs: Set<AnyCancellable> = []
 
     init(autoStart: Bool = true) {

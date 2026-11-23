@@ -1,0 +1,32 @@
+# Caps2Ctrl (since 0.1.13)
+
+*Settings → General → Keyboard → Caps2Ctrl* makes Caps Lock work as Control on your keyboards. It is off by default.
+
+## How it works
+
+Newborg uses the macOS per-keyboard modifier mapping — the same setting as **System Settings › Keyboard › Keyboard Shortcuts… › Modifier Keys**. Nothing runs in the event path and no permission is needed.
+
+* **Which keyboards** — keyboards connected now, found in the IORegistry (HID services with primary usage Generic Desktop / Keyboard, one per vendor-product). Newborg does not use Input Monitoring, so there is no permission prompt. Keyboards that are not connected are never touched.
+* **Where** — per keyboard, in the `-currentHost` global preferences, key `com.apple.keyboard.modifiermapping.<VendorID>-<ProductID>-0` (decimal ids). Its value is a list of `{HIDKeyboardModifierMappingSrc, HIDKeyboardModifierMappingDst}` pairs.
+* **What** — Caps Lock (`0x700000039`) → Control `0x7000000E4`, exactly what System Settings writes when you pick “Control”, so System Settings shows it as Control. Caps Lock → `0x7000000E0` (Left Control) also counts as on.
+* **Your other mappings stay** — order, identity pairs, fn mappings and anything else in the list are kept as they are. If Caps Lock already had a mapping (for example Escape), Newborg changes that entry in place and remembers the old destination.
+* **At once** — after saving the preference, Newborg runs `/usr/bin/hidutil property --matching '{"VendorID":…,"ProductID":…}' --set '{"HIDKeyboardModifierMappingPairs":[…]}'` with the keyboard's full list, so the change works without reconnecting the keyboard or logging out.
+* **What Newborg remembers** — the first time it changes a keyboard, it stores whether the preference key existed and what Caps Lock was mapped to before, in its own defaults (`caps2ctrl.stash`, never in the global domain), and whether to keep applying (`caps2ctrl.autoApply` in `settings.json`).
+* **New keyboards** — only while you have Caps2Ctrl turned on in Newborg: shortly after launch (in the background) and when a keyboard is connected, Newborg applies it to keyboards that lack it. With Caps2Ctrl off there is no launch work, no notification and no timer.
+
+The toggle shows **On** when every connected keyboard has Caps Lock → Control. When only some do, it shows Off with a note such as “On for 2 of 4 connected keyboards.”; turning it on then applies it to the rest.
+
+## Undo
+
+* **In Newborg** — turn Caps2Ctrl off. For every connected keyboard Newborg removes Caps Lock → Control, puts back the earlier Caps Lock mapping it remembered, and deletes the preference key again if it did not exist before. A keyboard that already had Caps Lock → Control (for example from System Settings) when you turned Caps2Ctrl on in Newborg keeps it, so on → off puts everything back exactly as it was. If you turn it off while Newborg shows it On but Newborg never changed that keyboard, Caps Lock → Control is removed there; its other mappings stay.
+* **In System Settings** — Keyboard › Keyboard Shortcuts… › Modifier Keys, pick the keyboard, set Caps Lock back to “⇪ Caps Lock”. Newborg won't change it back unless Caps2Ctrl is on in Newborg.
+* **By hand** (one keyboard, here vendor 1133 product 50475):
+
+  ```bash
+  defaults -currentHost read -g com.apple.keyboard.modifiermapping.1133-50475-0     # look first
+  defaults -currentHost delete -g com.apple.keyboard.modifiermapping.1133-50475-0   # only if it held nothing else
+  hidutil property --matching '{"VendorID":1133,"ProductID":50475}' --set '{"HIDKeyboardModifierMappingPairs":[]}'
+  defaults read fi.iki.kny.NewborgMacUtils caps2ctrl.stash                          # what Newborg remembered
+  ```
+
+A keyboard that was not connected when you turned Caps2Ctrl off keeps its mapping (Newborg never touches disconnected keyboards). Connect it and turn Caps2Ctrl on and off again, or use System Settings.

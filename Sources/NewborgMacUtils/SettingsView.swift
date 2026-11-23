@@ -89,6 +89,7 @@ struct GeneralSettings: View {
                 if m.id != model.modules.last?.id { Divider() }
             }
         }
+        KeyboardSettings(caps2ctrl: model.caps2ctrl)
         Card {
             SectionTitle("Permissions", symbol: "lock.shield")
             PermissionRow(title: "Accessibility", detail: "Move windows and read menus.", granted: permissions.accessibility,
@@ -103,6 +104,33 @@ struct GeneralSettings: View {
             SectionTitle("Feedback", symbol: "speaker.wave.2")
             Toggle("Play sounds after resizing and capturing", isOn: $settings.settings.playSounds)
         }
+    }
+}
+
+struct KeyboardSettings: View {
+    @ObservedObject var caps2ctrl: Caps2CtrlController
+
+    var body: some View {
+        Card {
+            SectionTitle("Keyboard", symbol: "keyboard")
+            Toggle(isOn: Binding(get: { caps2ctrl.isOn }, set: { caps2ctrl.setEnabled($0) })) {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "capslock").frame(width: 22).foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Caps2Ctrl").font(.body.weight(.semibold))
+                        Text("Make Caps Lock work as Control on your keyboards. Uses the same setting as System Settings › Keyboard › Modifier Keys.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .toggleStyle(.switch)
+            .disabled(caps2ctrl.busy)
+            if let note = caps2ctrl.note {
+                Text(note).font(.caption).foregroundStyle((caps2ctrl.status?.failed ?? 0) > 0 ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onAppear { caps2ctrl.refresh() }
     }
 }
 
