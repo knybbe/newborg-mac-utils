@@ -322,4 +322,19 @@ final class ModifierMappingTests: XCTestCase {
                                                               KeyboardID(vendorID: 1452, productID: 834),
                                                               KeyboardID(vendorID: 5426, productID: 620)])
     }
+
+    /// Kim's internal keyboard: System Settings stored Src as a real (30064771129.0).
+    func testRealSrcFromSystemSettingsCountsAsCapsLock() {
+        let value: NSArray = [["HIDKeyboardModifierMappingDst": NSNumber(value: Int64(30064771300)),
+                               "HIDKeyboardModifierMappingSrc": NSNumber(value: Double(30064771129))] as NSDictionary]
+        guard case .pairs(let pairs) = ModifierMapping.stored(fromPreference: value) else { return XCTFail("not pairs") }
+        XCTAssertEqual(ModifierMapping.caps2ctrlState(pairs), .on)
+        // Turning it off removes it; turning it on again keeps the real Src untouched.
+        XCTAssertEqual(ModifierMapping.disabling(pairs, previousDst: nil, keyExistedBefore: true), [])
+        XCTAssertEqual(ModifierMapping.enabling(pairs).pairs, pairs)
+        XCTAssertEqual(ModifierMapping.hidutilArguments(for: KeyboardID(vendorID: 1452, productID: 834), pairs: pairs).last,
+                       "{\"HIDKeyboardModifierMappingPairs\":[{\"HIDKeyboardModifierMappingSrc\":30064771129,\"HIDKeyboardModifierMappingDst\":30064771300}]}")
+        // A fractional real is not a key code.
+        XCTAssertNil(ModifierPair.integer(.double(1.5)))
+    }
 }

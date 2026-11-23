@@ -89,9 +89,19 @@ public struct ModifierPair: Equatable, Sendable {
         fields = [Self.srcKey: .int(src), Self.dstKey: .int(dst)]
     }
 
-    /// nil when missing or not an integer.
-    public var src: Int64? { if case .int(let v)? = fields[Self.srcKey] { return v }; return nil }
-    public var dst: Int64? { if case .int(let v)? = fields[Self.dstKey] { return v }; return nil }
+    /// nil when missing or not an integer. System Settings sometimes stores these as `<real>` (seen on
+    /// Kim's Mac: Src 30064771129.0), so a real with an exact integer value counts too; the stored
+    /// value itself is kept as it was.
+    public var src: Int64? { Self.integer(fields[Self.srcKey]) }
+    public var dst: Int64? { Self.integer(fields[Self.dstKey]) }
+
+    static func integer(_ value: PlistValue?) -> Int64? {
+        switch value {
+        case .int(let v)?: return v
+        case .double(let d)? where d.rounded() == d && abs(d) < 9.0e15: return Int64(d)
+        default: return nil
+        }
+    }
 
     /// Same dictionary (extra keys kept) with a new destination.
     public func withDst(_ dst: Int64) -> ModifierPair {
