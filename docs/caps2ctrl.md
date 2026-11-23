@@ -30,3 +30,13 @@ The toggle shows **On** when every connected keyboard has Caps Lock → Control.
   ```
 
 A keyboard that was not connected when you turned Caps2Ctrl off keeps its mapping (Newborg never touches disconnected keyboards). Connect it and turn Caps2Ctrl on and off again, or use System Settings.
+
+## Command line (testing)
+
+`"/Applications/Newborg Mac Utils.app/Contents/MacOS/NewborgMacUtils" --caps2ctrl status|on|off` runs the same engine
+as the toggle against the connected keyboards, prints one `CAPS2CTRL_KEYBOARD` line per keyboard and a
+`CAPS2CTRL_STATUS` line, and exits. It does not change the app's own auto-apply setting.
+
+Live check on test-mac (2026-11-23): starting from Caps → Control already set in System Settings on 2 of 4
+connected keyboards, `on` added it to the other two, and `off` restored the `-currentHost` global preferences byte
+for byte (including System Settings' `<real>` Src values), three cycles in a row.
