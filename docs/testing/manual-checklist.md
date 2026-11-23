@@ -42,7 +42,7 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 - [ ] Automatic restore: unplug/replug restores the kept arrangement once (no fighting manual System Settings changes); Undo works.
 - [ ] Copy Display Diagnostics with the Duo connected via each port/cable; compare framebuffer paths across replug/sleep/reboot (port-fingerprint study).
 
-## Caps2Ctrl (0.1.13)
+## Caps2Ctrl (0.1.13, state rules 0.1.14)
 - [ ] Before: save `defaults -currentHost read -g > /tmp/global-before.txt` and `hidutil list` for comparison.
 - [ ] Settings › General shows the Keyboard card; light and dark look like the other cards. With 2 of 4 keyboards mapped the toggle is Off and says “On for 2 of 4 connected keyboards.” No Input Monitoring prompt appears.
 - [ ] Turn Caps2Ctrl on: Caps Lock acts as Control at once on every connected keyboard (internal, Razer, Logitech receiver, AX68004). System Settings › Modifier Keys shows Control for Caps Lock on each.

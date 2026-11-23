@@ -153,10 +153,12 @@ final class KeyboardAttachWatcher: @unchecked Sendable {
 final class Caps2CtrlWorker: @unchecked Sendable {
     private let queue = DispatchQueue(label: "fi.iki.kny.NewborgMacUtils.caps2ctrl")
     private let engine: Caps2CtrlEngine
-    /// Called on `queue` with the status after an automatic apply (attach).
+    /// Called on `queue` with the status after an automatic apply or a keyboard-attach refresh.
     private let onAutoApplied: @Sendable (Caps2CtrlStatus) -> Void
     // Confined to `queue`.
     private var watcher: KeyboardAttachWatcher?
+    /// Only while Settings → General is visible: re-read the status when a keyboard connects.
+    private var refreshWatcher: KeyboardAttachWatcher?
     private var applyScheduled = false
 
     init(engine: Caps2CtrlEngine, onAutoApplied: @escaping @Sendable (Caps2CtrlStatus) -> Void) {
@@ -182,6 +184,30 @@ final class Caps2CtrlWorker: @unchecked Sendable {
             let w = KeyboardAttachWatcher(queue: queue) { [weak self] in self?.scheduleAutoApply() }
             w.start()
             watcher = w
+        }
+    }
+
+    /// While the Keyboard section is on screen: a keyboard connecting re-reads the status (no writes).
+    func startRefreshWatching() {
+        queue.async(qos: .utility) { [self] in
+            guard refreshWatcher == nil else { return }
+            let w = KeyboardAttachWatcher(queue: queue) { [weak self] in
+                guard let self else { return }
+                // Let the device settle, then read only.
+                self.queue.asyncAfter(deadline: .now() + 1.0, qos: .utility) { [self] in
+                    guard refreshWatcher != nil else { return }
+                    onAutoApplied(engine.status())
+                }
+            }
+            w.start()
+            refreshWatcher = w
+        }
+    }
+
+    func stopRefreshWatching() {
+        queue.async(qos: .utility) { [self] in
+            refreshWatcher?.stop()
+            refreshWatcher = nil
         }
     }
 
@@ -229,9 +255,13 @@ final class Caps2CtrlController: ObservableObject {
         }
     }
 
-    var isOn: Bool { target ?? status?.allOn ?? false }
+    var isOn: Bool { target ?? status?.isOn ?? false }
 
     var note: String? { busy ? nil : status?.note }
+
+    /// Settings → General appeared / disappeared: watch for keyboards connecting only meanwhile.
+    func startObserving() { worker.startRefreshWatching() }
+    func stopObserving() { worker.stopRefreshWatching() }
 
     /// Reads the connected keyboards' mappings (cheap); called when the General tab appears.
     func refresh() {

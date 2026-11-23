@@ -14,11 +14,11 @@ Newborg uses the macOS per-keyboard modifier mapping — the same setting as **S
 * **What Newborg remembers** — the first time it changes a keyboard, it stores whether the preference key existed and what Caps Lock was mapped to before, in its own defaults (`caps2ctrl.stash`, never in the global domain), and whether to keep applying (`caps2ctrl.autoApply` in `settings.json`).
 * **New keyboards** — only while you have Caps2Ctrl turned on in Newborg: shortly after launch (in the background) and when a keyboard is connected, Newborg applies it to keyboards that lack it. With Caps2Ctrl off there is no launch work, no notification and no timer.
 
-The toggle shows **On** when every connected keyboard has Caps Lock → Control. When only some do, it shows Off with a note such as “On for 2 of 4 connected keyboards.”; turning it on then applies it to the rest.
+The toggle shows **On** whenever Caps Lock is already Control (Left or Right Control) on any connected keyboard, no matter who set it up: System Settings, another tool or Newborg. When only some keyboards have it, a note says so (“On for 2 of 4 keyboards.”); turning the toggle off and on again applies it to all of them. The state is read when Settings → General opens and again when a keyboard is connected while it is open. Values stored as integers or as reals (System Settings sometimes writes `<real>`) both count. (Since 0.1.14; 0.1.13 showed On only when every keyboard had it.)
 
 ## Undo
 
-* **In Newborg** — turn Caps2Ctrl off. For every connected keyboard Newborg removes Caps Lock → Control, puts back the earlier Caps Lock mapping it remembered, and deletes the preference key again if it did not exist before. A keyboard that already had Caps Lock → Control (for example from System Settings) when you turned Caps2Ctrl on in Newborg keeps it, so on → off puts everything back exactly as it was. If you turn it off while Newborg shows it On but Newborg never changed that keyboard, Caps Lock → Control is removed there; its other mappings stay.
+* **In Newborg** — turn Caps2Ctrl off. For every connected keyboard Newborg removes Caps Lock → Control, puts back the earlier non-Control Caps Lock mapping it remembered (otherwise Caps Lock goes back to the default), and deletes the preference key again if Newborg created it. This includes Caps Lock → Control that was set up in System Settings; all other mappings stay.
 * **In System Settings** — Keyboard › Keyboard Shortcuts… › Modifier Keys, pick the keyboard, set Caps Lock back to “⇪ Caps Lock”. Newborg won't change it back unless Caps2Ctrl is on in Newborg.
 * **By hand** (one keyboard, here vendor 1133 product 50475):
 

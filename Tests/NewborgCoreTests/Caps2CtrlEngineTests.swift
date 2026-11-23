@@ -67,7 +67,7 @@ final class Caps2CtrlEngineTests: XCTestCase {
         let s = Caps2CtrlEngine(system: system, stash: stash).status()
         XCTAssertEqual(s, Caps2CtrlStatus(connected: 4, on: 2))
         XCTAssertFalse(s.allOn)
-        XCTAssertEqual(s.note, "On for 2 of 4 connected keyboards.")
+        XCTAssertEqual(s.note, "On for 2 of 4 keyboards.")
         XCTAssertTrue(system.writes.isEmpty)
         XCTAssertTrue(system.activations.isEmpty)
     }
@@ -85,9 +85,7 @@ final class Caps2CtrlEngineTests: XCTestCase {
         // Already-mapped and disconnected keyboards are untouched.
         for kb in [internalKB, razer620, logiOther, razer550] { XCTAssertEqual(system.store[kb], before[kb]) }
         XCTAssertEqual(stash.entries, [logiReceiver: Caps2CtrlStashEntry(keyExistedBefore: false, previousCapsDst: nil),
-                                       ax68: Caps2CtrlStashEntry(keyExistedBefore: false, previousCapsDst: nil),
-                                       internalKB: Caps2CtrlStashEntry(keyExistedBefore: true, previousCapsDst: nil, wasAlreadyOn: true),
-                                       razer620: Caps2CtrlStashEntry(keyExistedBefore: true, previousCapsDst: nil, wasAlreadyOn: true)])
+                                       ax68: Caps2CtrlStashEntry(keyExistedBefore: false, previousCapsDst: nil)])
     }
 
     func testEnableActivatesTheFullMergedList() {
@@ -144,21 +142,88 @@ final class Caps2CtrlEngineTests: XCTestCase {
         XCTAssertEqual(system.activations.last?.1, [F.pair(F.leftCommand, F.fn), F.pair(F.caps, F.escape), F.pair(F.leftOption, F.leftOption)])
     }
 
-    /// Kim's real situation: Caps → Control already set in System Settings on two keyboards. Turning
-    /// Caps2Ctrl on and then off here must leave every preference exactly as it was.
-    func testKimsMacOnThenOffRestoresExactlyIncludingSystemSettingsCaps() {
+    /// Kim's real situation: Caps → Control already set in System Settings on two of four keyboards.
+    /// The toggle reads ON; turning it on maps the rest; off removes Caps → Control everywhere
+    /// (other mappings stay) and deletes the keys Newborg created.
+    func testKimsMacReadsOnAndOffRemovesCapsEverywhere() {
         let (system, stash) = kimsMac()
-        let original = system.store
         let engine = Caps2CtrlEngine(system: system, stash: stash)
+        let before = engine.status()
+        XCTAssertTrue(before.isOn)
+        XCTAssertFalse(before.allOn)
+        XCTAssertEqual(before.note, "On for 2 of 4 keyboards.")
         XCTAssertEqual(engine.enable(), Caps2CtrlStatus(connected: 4, on: 4))
-        XCTAssertEqual(stash.entries[internalKB]?.wasAlreadyOn, true)
-        XCTAssertEqual(stash.entries[razer620]?.wasAlreadyOn, true)
-        XCTAssertEqual(engine.disable(), Caps2CtrlStatus(connected: 4, on: 2))
-        XCTAssertEqual(system.store, original)
-        XCTAssertFalse(system.writes.contains(internalKB))
-        XCTAssertFalse(system.writes.contains(razer620))
+        XCTAssertEqual(engine.disable(), Caps2CtrlStatus(connected: 4, on: 0))
+        XCTAssertEqual(system.store[internalKB], .pairs([]))
+        XCTAssertEqual(system.store[razer620], .pairs(F.razer620NoCaps))
+        XCTAssertNil(system.store[logiReceiver])
+        XCTAssertNil(system.store[ax68])
+        XCTAssertFalse(engine.status().isOn)
         XCTAssertTrue(stash.entries.isEmpty)
-        XCTAssertEqual(engine.status(), Caps2CtrlStatus(connected: 4, on: 2))
+    }
+
+    // MARK: Reading the state (toggle ON whenever Caps Lock is already Control)
+
+    func testStatusNoneMappedIsOff() {
+        let system = FakeMappingSystem(connected: [internalKB, ax68], store: [internalKB: .pairs(F.razer620NoCaps)])
+        let s = Caps2CtrlEngine(system: system, stash: FakeStash()).status()
+        XCTAssertEqual(s, Caps2CtrlStatus(connected: 2, on: 0))
+        XCTAssertFalse(s.isOn)
+        XCTAssertNil(s.note)
+    }
+
+    func testStatusSomeMappedIsOnWithNote() {
+        let system = FakeMappingSystem(connected: [internalKB, ax68, logiReceiver],
+                                       store: [internalKB: .pairs([F.pair(F.caps, F.ctrlE4)])])
+        let s = Caps2CtrlEngine(system: system, stash: FakeStash()).status()
+        XCTAssertTrue(s.isOn)
+        XCTAssertEqual(s.note, "On for 1 of 3 keyboards.")
+    }
+
+    func testStatusAllMappedIsOnWithoutNote() {
+        let system = FakeMappingSystem(connected: [internalKB, ax68],
+                                       store: [internalKB: .pairs([F.pair(F.caps, F.ctrlE4)]),
+                                               ax68: .pairs([F.pair(F.caps, ModifierMapping.leftControl)])])
+        let s = Caps2CtrlEngine(system: system, stash: FakeStash()).status()
+        XCTAssertTrue(s.isOn)
+        XCTAssertTrue(s.allOn)
+        XCTAssertNil(s.note)
+    }
+
+    func testStatusRightControlCountsAsOn() {
+        let system = FakeMappingSystem(connected: [ax68], store: [ax68: .pairs([F.pair(F.caps, 0x7_0000_00E4)])])
+        XCTAssertTrue(Caps2CtrlEngine(system: system, stash: FakeStash()).status().isOn)
+    }
+
+    func testStatusLeftControlCountsAsOn() {
+        let system = FakeMappingSystem(connected: [ax68], store: [ax68: .pairs([F.pair(F.caps, 0x7_0000_00E0)])])
+        XCTAssertTrue(Caps2CtrlEngine(system: system, stash: FakeStash()).status().isOn)
+    }
+
+    /// System Settings stored Src as a <real> on Kim's built-in keyboard; that must read as ON.
+    func testStatusRealNumberFormatCountsAsOn() {
+        let value: NSArray = [["HIDKeyboardModifierMappingDst": NSNumber(value: Int64(30064771300)),
+                               "HIDKeyboardModifierMappingSrc": NSNumber(value: Double(30064771129))] as NSDictionary]
+        let stored = ModifierMapping.stored(fromPreference: value)
+        let system = FakeMappingSystem(connected: [internalKB, ax68], store: [internalKB: stored])
+        let s = Caps2CtrlEngine(system: system, stash: FakeStash()).status()
+        XCTAssertTrue(s.isOn)
+        XCTAssertEqual(s.note, "On for 1 of 2 keyboards.")
+        // And Dst stored as a real too.
+        let both: NSArray = [["HIDKeyboardModifierMappingDst": NSNumber(value: Double(30064771296)),
+                              "HIDKeyboardModifierMappingSrc": NSNumber(value: Double(30064771129))] as NSDictionary]
+        guard case .pairs(let p) = ModifierMapping.stored(fromPreference: both) else { return XCTFail("not pairs") }
+        XCTAssertEqual(ModifierMapping.caps2ctrlState(p), .on)
+    }
+
+    func testOffRestoresRecordedNonControlMappingElseDefault() {
+        let system = FakeMappingSystem(connected: [ax68, logiReceiver],
+                                       store: [ax68: .pairs([F.pair(F.caps, F.escape)])])
+        let engine = Caps2CtrlEngine(system: system, stash: FakeStash())
+        _ = engine.enable()
+        _ = engine.disable()
+        XCTAssertEqual(system.store[ax68], .pairs([F.pair(F.caps, F.escape)]), "earlier Caps → Escape is back")
+        XCTAssertNil(system.store[logiReceiver], "no earlier mapping: default (key removed again)")
     }
 
     func testOlderStashWithoutWasAlreadyOnDecodes() throws {
@@ -233,7 +298,7 @@ final class Caps2CtrlEngineTests: XCTestCase {
     func testStatusNotes() {
         XCTAssertNil(Caps2CtrlStatus(connected: 4, on: 4).note)
         XCTAssertNil(Caps2CtrlStatus(connected: 4, on: 0).note)
-        XCTAssertEqual(Caps2CtrlStatus(connected: 4, on: 2).note, "On for 2 of 4 connected keyboards.")
+        XCTAssertEqual(Caps2CtrlStatus(connected: 4, on: 2).note, "On for 2 of 4 keyboards.")
         XCTAssertEqual(Caps2CtrlStatus(connected: 3, on: 1, failed: 2).note,
                        "Couldn’t change 2 keyboards. Try again, or use System Settings › Keyboard › Modifier Keys.")
         XCTAssertTrue(Caps2CtrlStatus(connected: 1, on: 1).allOn)

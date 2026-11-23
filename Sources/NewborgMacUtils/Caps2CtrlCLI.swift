@@ -30,7 +30,7 @@ enum Caps2CtrlCLI {
             }
             print("CAPS2CTRL_KEYBOARD \(kb.description) \(state)")
         }
-        print("CAPS2CTRL_STATUS connected=\(status.connected) on=\(status.on) failed=\(status.failed) allOn=\(status.allOn)")
+        print("CAPS2CTRL_STATUS connected=\(status.connected) on=\(status.on) failed=\(status.failed) isOn=\(status.isOn) allOn=\(status.allOn)")
         exit(status.failed == 0 ? 0 : 1)
     }
 }

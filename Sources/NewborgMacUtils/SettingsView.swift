@@ -136,7 +136,8 @@ struct KeyboardSettings: View {
             .toggleStyle(.switch)
             .disabled(caps2ctrl.busy)
         }
-        .onAppear { caps2ctrl.refresh() }
+        .onAppear { caps2ctrl.refresh(); caps2ctrl.startObserving() }
+        .onDisappear { caps2ctrl.stopObserving() }
     }
 }
 

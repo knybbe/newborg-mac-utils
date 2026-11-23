@@ -17,8 +17,7 @@ public protocol ModifierMappingSystem: Sendable {
 public struct Caps2CtrlStashEntry: Codable, Equatable, Sendable {
     public var keyExistedBefore: Bool
     public var previousCapsDst: Int64?
-    /// Caps Lock was already Control (e.g. set in System Settings) when the user turned Caps2Ctrl on
-    /// here, so turning it off leaves that keyboard as it was. Optional so older stashes decode.
+    /// Written by a 0.1.13 test build; no longer used. Optional so such stashes still decode.
     public var wasAlreadyOn: Bool?
 
     public init(keyExistedBefore: Bool, previousCapsDst: Int64?, wasAlreadyOn: Bool? = nil) {
@@ -78,7 +77,10 @@ public struct Caps2CtrlStatus: Equatable, Sendable {
         self.failed = failed
     }
 
-    /// The toggle shows On only when every connected keyboard has Caps Lock → Control.
+    /// The toggle shows On when any connected keyboard already has Caps Lock → Control (Left or
+    /// Right Control), whoever set it up: System Settings, another tool, or Newborg.
+    public var isOn: Bool { on > 0 }
+    /// Every connected keyboard has Caps Lock → Control.
     public var allOn: Bool { connected > 0 && on == connected }
 
     /// One-line note under the toggle, or nil.
@@ -87,7 +89,7 @@ public struct Caps2CtrlStatus: Equatable, Sendable {
             return "Couldn’t change \(failed) keyboard\(failed == 1 ? "" : "s"). Try again, or use System Settings › Keyboard › Modifier Keys."
         }
         if connected == 0 { return "No keyboards found." }
-        if on > 0 && on < connected { return "On for \(on) of \(connected) connected keyboards." }
+        if on > 0 && on < connected { return "On for \(on) of \(connected) keyboards." }
         return nil
     }
 }
@@ -111,7 +113,7 @@ public struct Caps2CtrlEngine: Sendable {
     }
 
     /// Caps Lock → Control on every connected keyboard that lacks it. Keyboards that already have
-    /// it (ours or set in System Settings) are left alone and remembered as already on.
+    /// it (ours or set in System Settings) are left alone.
     public func enable() -> Caps2CtrlStatus {
         let keyboards = system.connectedKeyboards()
         var entries = stash.load()
@@ -124,16 +126,7 @@ public struct Caps2CtrlEngine: Sendable {
             case .missing: current = []
             case .pairs(let p): current = p
             }
-            if ModifierMapping.caps2ctrlState(current) == .on {
-                if entries[kb] == nil {
-                    // Remember it was already on, so turning Caps2Ctrl off here restores exactly this.
-                    entries[kb] = Caps2CtrlStashEntry(keyExistedBefore: stored != .missing, previousCapsDst: nil,
-                                                      wasAlreadyOn: true)
-                    stash.save(entries)
-                }
-                on += 1
-                continue
-            }
+            if ModifierMapping.caps2ctrlState(current) == .on { on += 1; continue }
             let (merged, replaced) = ModifierMapping.enabling(current)
             if entries[kb] == nil {
                 // Remember the original before the first write, so an interrupted run can still be undone.
@@ -149,8 +142,8 @@ public struct Caps2CtrlEngine: Sendable {
 
     /// Removes Caps Lock → Control from every connected keyboard, restoring a previous Caps Lock
     /// mapping from the stash, and deleting the key when it did not exist before we created it.
-    /// Keyboards that already had Caps Lock → Control when Caps2Ctrl was turned on here keep it, so
-    /// on → off restores the earlier state exactly. Keyboards we never saw get it removed.
+    /// This includes Caps Lock → Control set up outside Newborg (e.g. System Settings): Off means Caps
+    /// Lock is not Control on any connected keyboard. Other mappings always stay.
     public func disable() -> Caps2CtrlStatus {
         let keyboards = system.connectedKeyboards()
         var entries = stash.load()
@@ -165,12 +158,6 @@ public struct Caps2CtrlEngine: Sendable {
             case .pairs(let p): current = p
             }
             let entry = entries[kb]
-            if entry?.wasAlreadyOn == true {
-                // It was Control before the user turned Caps2Ctrl on here: put back = leave as is.
-                entries[kb] = nil
-                on += ModifierMapping.caps2ctrlState(current) == .on ? 1 : 0
-                continue
-            }
             guard ModifierMapping.caps2ctrlState(current) == .on else {
                 // Nothing of ours left (e.g. changed in System Settings meanwhile): forget, don't touch.
                 entries[kb] = nil
