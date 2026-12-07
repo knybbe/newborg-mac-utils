@@ -31,8 +31,17 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 - [ ] Shift-drag a window a few pixels and release at once, 20× in a row (also on a slow app); then a normal Shift-drag still shows zones and snaps.
 - [ ] After sleep/wake, and after lock/unlock (or a fast user switch), Shift-drag still snaps without restarting the app.
 - [ ] `log show --last 1d --predicate 'subsystem == "fi.iki.kny.NewborgMacUtils"'` shows recovery lines when they happen (e.g. "Pointer monitors reinstalled (reason: wake)", "Stuck snap state reset", "Drag tap re-enabled") and nothing per event.
-- [ ] Copy to: only same-size/same-scaling screens listed; others show why.
+- [ ] Copy to: only screens with the same pixel size listed (scaling may differ); others show why. A copy onto a screen with a different menu bar/Dock is adjusted to fit; Undo puts back the previous grid.
 - [ ] Two identical 42" 4K monitors share one layout.
+
+## Snap grid transfer (0.1.15)
+- [ ] `NewborgMacUtils --selftest-gridtransfer` prints only PASS lines and `GRIDTRANSFER_SELFTEST PASS`; the clipboard text is the same afterwards.
+- [ ] Settings › Snap › Layouts: change a screen's scaling (or unplug it) → its grid is listed under "Saved screens that aren't connected" with its name, pixel size and an "Inactive" badge; no Edit Layout there. The popover shows "N saved screens aren't connected — see Settings › Snap."
+- [ ] Inactive row: Copy to lists only connected screens with the same pixel size; with none, a reason line appears instead of a disabled button.
+- [ ] Copy Grid on a connected and an inactive row → "Copied “…” (W × H px) to the clipboard."; on a screen without a grid → "This screen has no saved grid yet."
+- [ ] Paste Grid… with: a Windows grid (docs/fixtures/snap-grid-golden-windows.json), a Mac grid, plain text, a grid for another pixel size, a grid with schemaVersion 2 → confirmation sheet (thumbnail, source, size, layout, "adjusted" note, replaces line) or a friendly error. Apply → message with Undo; Undo restores the previous grid (or none).
+- [ ] Grid pasted from Newborg Win Utils snaps windows into the same visual columns/rows on the Mac; a grid copied here pastes on Windows.
+- [ ] Rows wrap cleanly at the 680 pt minimum Settings width, light and dark; VoiceOver reads "Copy grid to clipboard", "Paste grid from clipboard", "Undo".
 
 ## Displays (Zenbook Duo — never run unattended)
 - [ ] Settings › Displays: Identify shows A/B on each Duo screen; save Upper/Lower.

@@ -21,10 +21,13 @@ final class AppModel: ObservableObject {
     lazy var caps2ctrl = Caps2CtrlController(settings: settings)
     private var subs: Set<AnyCancellable> = []
 
+    /// `autoStart: false` is the offscreen preview renderer: modules are not started and Snap
+    /// writes no display-name catalog.
     init(autoStart: Bool = true) {
         screenshot = ScreenshotModule(settings: settings)
         windowMenu = WindowMenuModule(settings: settings)
-        snap = SnapModule(settings: settings)
+        // Offscreen previews (autoStart: false) never write the display-name catalog.
+        snap = SnapModule(settings: settings, recordDisplayNames: autoStart)
         displays = DisplaysModule()
         if autoStart {
             settings.$settings.map(\.enabledModules).removeDuplicates().sink { [weak self] _ in

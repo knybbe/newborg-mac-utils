@@ -30,10 +30,13 @@ enum SettingsTab: String, CaseIterable, Identifiable, Hashable {
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @State var tab: SettingsTab
+    /// Offscreen previews pass a SnapModule backed by a seeded temp store; nil = the app's own.
+    let snapOverride: SnapModule?
 
-    init(model: AppModel, initialTab: SettingsTab) {
+    init(model: AppModel, initialTab: SettingsTab, snap: SnapModule? = nil) {
         self.model = model
         _tab = State(initialValue: initialTab)
+        snapOverride = snap
     }
 
     var body: some View {
@@ -49,7 +52,7 @@ struct SettingsView: View {
                     switch tab {
                     case .general: GeneralSettings(model: model)
                     case .windowMenu: WindowMenuSettings(model: model)
-                    case .snap: SnapSettings(model: model, snap: model.snap)
+                    case .snap: SnapSettings(model: model, snap: snapOverride ?? model.snap)
                     case .displays: DisplaysSettings(displays: model.displays)
                     case .about: AboutSettings()
                     }
@@ -211,7 +214,8 @@ struct SnapSettings: View {
     @ObservedObject var model: AppModel
     @ObservedObject var snap: SnapModule
     @ObservedObject var settings = SettingsStore.shared
-    @State private var message: String?
+    @State private var note: GridRowNote?
+    @State private var pendingPaste: PendingGridPaste?
 
     var body: some View {
         Card {
@@ -229,32 +233,21 @@ struct SnapSettings: View {
             if let e = snap.store.loadError { Text(e).font(.caption).foregroundStyle(.orange) }
             ForEach(snap.displays, id: \.displayId) { d in
                 Divider()
-                HStack(alignment: .top) {
-                    LayoutThumbnail(layout: snap.activeLayout(for: d), display: d).frame(width: 120, height: 70)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(d.name).font(.body.weight(.semibold))
-                        Text(d.key.sizeLabel).font(.caption).foregroundStyle(.secondary)
-                        Text(snap.layoutStatus(for: d)).font(.caption).foregroundStyle(.secondary)
-                        ForEach(snap.incompatibleReasons(from: d), id: \.0.displayId) { other, why in
-                            Text("Can’t copy to \(other.name): \(why)").font(.caption2).foregroundStyle(.tertiary)
-                        }
-                    }
-                    Spacer()
-                    VStack(alignment: .trailing) {
-                        Button("Edit Layout") { snap.editLayout(on: d) }
-                        let targets = snap.copyTargets(from: d)
-                        if !targets.isEmpty {
-                            Menu("Copy to") {
-                                ForEach(targets, id: \.displayId) { t in
-                                    Button(t.name) { message = snap.copyLayout(from: d, to: t) ?? "Copied to \(t.name)." }
-                                }
-                            }
-                            .fixedSize()
-                        }
-                    }
+                connectedRow(d)
+            }
+            let inactive = snap.inactiveDisplays
+            if !inactive.isEmpty {
+                Divider()
+                Text("Saved screens that aren’t connected")
+                    .font(.system(.footnote, design: .rounded).weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 2)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(inactive) { i in
+                    inactiveRow(i)
+                    if i.id != inactive.last?.id { Divider().opacity(0.5) }
                 }
             }
-            if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
             Divider()
             HStack {
                 Button("Import…") { snap.importLayouts() }
@@ -262,6 +255,63 @@ struct SnapSettings: View {
                     .disabled(snap.store.library.document.layouts.isEmpty)
             }
         }
+        .sheet(item: $pendingPaste) { p in
+            PasteGridSheet(plan: p.plan, onApply: {
+                pendingPaste = nil
+                show(snap.applyGridPlan(p.plan), on: p.rowId)
+            }, onCancel: { pendingPaste = nil })
+        }
+    }
+
+    private func connectedRow(_ d: DisplayInfo) -> some View {
+        let rowId = "connected-\(d.displayId)"
+        let layout = snap.activeLayout(for: d)
+        var reasons: [String] = []
+        if layout != nil {
+            for (other, why) in snap.incompatibleReasons(from: d) { reasons.append("Can’t copy to \(other.name): \(why).") }
+        }
+        return ConnectedScreenRow(
+            display: d, layout: layout, status: snap.layoutStatus(for: d), reasons: reasons,
+            targets: snap.copyTargets(from: d), note: noteText(for: rowId), showsUndo: showsUndo(for: rowId),
+            onEdit: { snap.editLayout(on: d) },
+            onCopy: { t in show(snap.copyGrid(from: d, to: t), on: rowId) },
+            onCopyGrid: { show(snap.copyGridToClipboard(from: d), on: rowId) },
+            onPaste: {
+                do {
+                    let plan = try snap.pasteGridPlan(onto: d)
+                    note = nil
+                    pendingPaste = PendingGridPaste(plan: plan, rowId: rowId)
+                } catch {
+                    show(.error((error as? LocalizedError)?.errorDescription ?? "Couldn’t read the clipboard."), on: rowId)
+                }
+            },
+            onUndo: { show(snap.undoLastGridChange(), on: rowId) })
+    }
+
+    private func inactiveRow(_ i: InactiveDisplay) -> some View {
+        let rowId = "inactive-\(i.layout.id.uuidString)"
+        return InactiveScreenRow(
+            inactive: i, targets: snap.copyTargets(forInactive: i),
+            unavailableReason: snap.copyUnavailableReason(forInactive: i),
+            note: noteText(for: rowId), showsUndo: showsUndo(for: rowId),
+            onCopy: { t in show(snap.copyInactive(i, to: t), on: rowId) },
+            onCopyGrid: { show(snap.copyGridToClipboard(inactive: i), on: rowId) },
+            onUndo: { show(snap.undoLastGridChange(), on: rowId) })
+    }
+
+    private func show(_ m: GridMessage, on rowId: String) {
+        note = GridRowNote(rowId: rowId, message: m, undoLayoutId: m.offersUndo ? snap.pendingUndo?.addedLayoutId : nil)
+    }
+
+    private func noteText(for rowId: String) -> GridMessage? {
+        guard let note, note.rowId == rowId else { return nil }
+        return note.message
+    }
+
+    /// Undo only while the change this note describes is still the pending one.
+    private func showsUndo(for rowId: String) -> Bool {
+        guard let note, note.rowId == rowId, let id = note.undoLayoutId else { return false }
+        return snap.pendingUndo?.addedLayoutId == id
     }
 }
 

@@ -13,6 +13,27 @@ public enum LayoutLibraryError: Error, Equatable, LocalizedError {
     }
 }
 
+/// A saved screen (layout key) that is not connected right now.
+public struct InactiveDisplay: Identifiable, Hashable, Sendable {
+    public static let fallbackTitle = "Saved screen"
+
+    public var key: DisplayLayoutKey
+    /// Remembered name from `display-catalog.json`, if any.
+    public var name: String?
+    /// Its grid: the assigned layout, else the first saved layout for the key.
+    public var layout: ZoneLayout
+
+    public init(key: DisplayLayoutKey, name: String?, layout: ZoneLayout) {
+        self.key = key
+        self.name = name
+        self.layout = layout
+    }
+
+    public var id: DisplayLayoutKey { key }
+    public var title: String { name ?? Self.fallbackTitle }
+    public var pixelSizeLabel: String { key.pixelSizeLabel }
+}
+
 /// All saved layouts and which one is active for each display key. Pure value type.
 public struct LayoutLibrary: Equatable, Sendable {
     public var document: LayoutDocument
@@ -52,26 +73,44 @@ public struct LayoutLibrary: Equatable, Sendable {
         document.assignments.removeAll { $0.layoutId == layoutId }
     }
 
-    /// Connected display keys a layout may be copied to (same canvas, scaling, rotation; not itself).
+    /// Connected display keys a layout may be copied to (same pixel size; not itself).
     public func copyTargets(for layout: ZoneLayout, among keys: [DisplayLayoutKey]) -> [DisplayLayoutKey] {
         keys.filter { $0 != layout.displayKey && $0.isCopyCompatible(with: layout.displayKey) }
     }
 
-    /// Clones exact integer rectangles to another compatible key. Never scales or clips.
+    /// Plans a copy of a saved layout to another key with the same pixel size (spec algorithm):
+    /// exact rectangles when they fit `usableRect` (default: the source's usable rect), otherwise
+    /// proportional edge scaling so no zone sits under the menu bar or Dock.
+    public func copyPlan(_ layoutId: UUID, to key: DisplayLayoutKey, targetName: String = "that screen",
+                         usableRect: PixelRect? = nil, sourceName: String = "Saved screen") throws -> GridImportPlan {
+        guard let src = document.layouts.first(where: { $0.id == layoutId }) else { throw LayoutLibraryError.unknownLayout }
+        return try GridImportPlan.make(layout: src, sourceName: sourceName, targetKey: key, targetName: targetName,
+                                       targetUsable: usableRect ?? src.usableRect, current: activeLayout(for: key))
+    }
+
+    /// Clones a layout to another key with the same pixel size (see `copyPlan`). The copy becomes
+    /// the key's active layout only when it has none yet. Throws without changes when refused.
     @discardableResult
     public mutating func copy(_ layoutId: UUID, to key: DisplayLayoutKey, usableRect: PixelRect? = nil) throws -> ZoneLayout {
-        guard let src = document.layouts.first(where: { $0.id == layoutId }) else { throw LayoutLibraryError.unknownLayout }
-        if let why = src.displayKey.copyIncompatibilityReason(to: key) { throw LayoutLibraryError.incompatibleDisplay(why) }
-        if let u = usableRect, !src.fits(in: u) {
-            throw LayoutLibraryError.incompatibleDisplay("Some zones would sit under the menu bar or Dock on that screen")
+        let plan = try copyPlan(layoutId, to: key, usableRect: usableRect)
+        upsert(plan.layout)
+        if activeLayout(for: key) == nil { try assign(plan.layout.id, to: key) }
+        return plan.layout
+    }
+
+    /// Saved screens that are not connected now: each distinct key in layouts or assignments that
+    /// equals no connected key, in order of first appearance. Grid = assigned layout, else the first
+    /// saved layout for the key. Names come from the display catalog.
+    public func inactiveDisplays(connected: [DisplayLayoutKey], catalog: DisplayCatalog) -> [InactiveDisplay] {
+        let live = Set(connected)
+        var seen = Set<DisplayLayoutKey>()
+        var result: [InactiveDisplay] = []
+        let keys = document.layouts.map(\.displayKey) + document.assignments.map(\.displayKey)
+        for key in keys where !live.contains(key) && seen.insert(key).inserted {
+            guard let grid = activeLayout(for: key) ?? layouts(for: key).first else { continue }
+            result.append(InactiveDisplay(key: key, name: catalog.name(for: key), layout: grid))
         }
-        var copy = src
-        copy.id = UUID()
-        copy.displayKey = key
-        if let u = usableRect { copy.usableRect = u }
-        upsert(copy)
-        if activeLayout(for: key) == nil { try assign(copy.id, to: key) }
-        return copy
+        return result
     }
 
     /// Export only the selected layouts (and their assignments); no machine-specific data.

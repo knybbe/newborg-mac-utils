@@ -9,6 +9,14 @@ public struct DisplayInfo: Equatable, Sendable {
     public let key: DisplayLayoutKey
     public let geometry: DisplayGeometry
 
+    public init(displayId: CGDirectDisplayID, name: String, isBuiltin: Bool, key: DisplayLayoutKey, geometry: DisplayGeometry) {
+        self.displayId = displayId
+        self.name = name
+        self.isBuiltin = isBuiltin
+        self.key = key
+        self.geometry = geometry
+    }
+
     public static func == (l: DisplayInfo, r: DisplayInfo) -> Bool {
         l.displayId == r.displayId && l.key == r.key && l.geometry == r.geometry
     }

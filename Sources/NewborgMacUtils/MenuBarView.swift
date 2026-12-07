@@ -204,6 +204,12 @@ struct SnapPanel: View {
                 }
             }
             if let message { Text(message).font(.caption).foregroundStyle(.secondary) }
+            let inactive = snap.inactiveDisplays.count
+            if inactive > 0 {
+                Text(inactive == 1 ? "1 saved screen isn’t connected — see Settings › Snap."
+                                   : "\(inactive) saved screens aren’t connected — see Settings › Snap.")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
             Button("Layouts & Options…", action: openSettings).buttonStyle(.borderless).font(.callout)
         }
     }
@@ -211,11 +217,23 @@ struct SnapPanel: View {
 
 struct LayoutThumbnail: View {
     let layout: ZoneLayout?
-    let display: DisplayInfo
+    let pixelWidth: Int
+    let pixelHeight: Int
+
+    init(layout: ZoneLayout?, display: DisplayInfo) {
+        self.init(layout: layout, pixelWidth: display.geometry.pixelWidth, pixelHeight: display.geometry.pixelHeight)
+    }
+
+    /// For a screen that isn't connected (or a paste preview): only the pixel canvas is needed.
+    init(layout: ZoneLayout?, pixelWidth: Int, pixelHeight: Int) {
+        self.layout = layout
+        self.pixelWidth = max(pixelWidth, 1)
+        self.pixelHeight = max(pixelHeight, 1)
+    }
 
     var body: some View {
         GeometryReader { geo in
-            let w = CGFloat(display.geometry.pixelWidth), h = CGFloat(display.geometry.pixelHeight)
+            let w = CGFloat(pixelWidth), h = CGFloat(pixelHeight)
             let s = min(geo.size.width / w, geo.size.height / h)
             let ox = (geo.size.width - w * s) / 2
             ZStack(alignment: .topLeading) {

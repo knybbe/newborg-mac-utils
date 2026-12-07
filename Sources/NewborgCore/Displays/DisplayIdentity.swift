@@ -23,25 +23,34 @@ public struct DisplayLayoutKey: Codable, Hashable, Sendable {
         self.rotationDegrees = rotationDegrees
     }
 
-    /// Layouts may be copied only between screens with the same oriented pixel canvas,
-    /// logical mode size and rotation. Vendor/model may differ.
+    /// Layouts (grids) may be copied only between screens with the same oriented pixel size
+    /// (docs/snap-grid-format.md). Logical size, scaling, rotation label and vendor/model may differ.
     public func isCopyCompatible(with other: DisplayLayoutKey) -> Bool {
-        pixelWidth == other.pixelWidth && pixelHeight == other.pixelHeight &&
-        logicalWidth == other.logicalWidth && logicalHeight == other.logicalHeight &&
-        rotationDegrees == other.rotationDegrees
+        pixelWidth == other.pixelWidth && pixelHeight == other.pixelHeight
     }
 
-    /// Why a copy is not allowed, in plain words, or nil when it is allowed.
+    /// Why a copy is not allowed, as a short phrase for a list line, or nil when it is allowed.
     public func copyIncompatibilityReason(to other: DisplayLayoutKey) -> String? {
-        if pixelWidth != other.pixelWidth || pixelHeight != other.pixelHeight {
-            return "Different size: \(pixelWidth) × \(pixelHeight) vs \(other.pixelWidth) × \(other.pixelHeight) px"
-        }
-        if logicalWidth != other.logicalWidth || logicalHeight != other.logicalHeight {
-            return "Different scaling: looks like \(logicalWidth) × \(logicalHeight) vs \(other.logicalWidth) × \(other.logicalHeight)"
-        }
-        if rotationDegrees != other.rotationDegrees { return "Different rotation" }
-        return nil
+        if isCopyCompatible(with: other) { return nil }
+        return "Different pixel size: \(pixelWidth) × \(pixelHeight) vs \(other.pixelWidth) × \(other.pixelHeight) px"
     }
+
+    /// The full refusal sentence of the cross-platform spec, or nil when the copy is allowed.
+    public func copyRefusal(to other: DisplayLayoutKey, targetName: String) -> String? {
+        if isCopyCompatible(with: other) { return nil }
+        return Self.pixelSizeMismatchMessage(sourceWidth: pixelWidth, sourceHeight: pixelHeight, targetName: targetName,
+                                             targetWidth: other.pixelWidth, targetHeight: other.pixelHeight)
+    }
+
+    /// `This grid is for a 3840 × 2160 px screen, but “LG HDR 4K” is 2560 × 1440 px. A grid can only be
+    /// copied to a screen with the same pixel size.`
+    public static func pixelSizeMismatchMessage(sourceWidth: Int, sourceHeight: Int, targetName: String,
+                                                targetWidth: Int, targetHeight: Int) -> String {
+        "This grid is for a \(sourceWidth) × \(sourceHeight) px screen, but “\(targetName)” is \(targetWidth) × \(targetHeight) px. A grid can only be copied to a screen with the same pixel size."
+    }
+
+    /// `3840 × 2160 px` (oriented physical pixels only).
+    public var pixelSizeLabel: String { "\(pixelWidth) × \(pixelHeight) px" }
 
     /// Displays that report no model information must not silently share layouts.
     public var isUnknownModel: Bool { vendorId == 0 && productId == 0 }

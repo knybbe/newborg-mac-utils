@@ -15,6 +15,8 @@ enum PreviewRenderer {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let model = AppModel(autoStart: false)
+        // Snap grid transfer previews run on a seeded temp store: never the real layouts/catalog.
+        let seeded = seededSnap()
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let suffix = appearance == .aqua ? "light" : "dark"
             for tab in PopoverTab.allCases {
@@ -28,6 +30,12 @@ enum PreviewRenderer {
             }
             render(OnboardingView(model: model, done: {}), size: nil, appearance: appearance,
                    to: dir.appendingPathComponent("onboarding-\(suffix).png"))
+            render(SettingsView(model: model, initialTab: .snap, snap: seeded.snap), size: NSSize(width: 760, height: 860),
+                   appearance: appearance, to: dir.appendingPathComponent("snap-layouts-inactive-\(suffix).png"))
+            if let plan = seeded.plan {
+                render(PasteGridSheet(plan: plan, onApply: {}, onCancel: {}), size: nil, appearance: appearance,
+                       to: dir.appendingPathComponent("snap-paste-confirm-\(suffix).png"))
+            }
         }
         if let d = DisplayInventory.all().first {
             let views = SnapModule.previewViews(for: d)
@@ -43,8 +51,50 @@ enum PreviewRenderer {
                 renderView(container, appearance: .darkAqua, to: dir.appendingPathComponent("\(name).png"))
             }
         }
+        try? FileManager.default.removeItem(at: seeded.dir)
         print("Rendered previews to \(dir.path)")
         exit(0)
+    }
+
+    /// A SnapModule on a fresh temp directory: one connected-looking row from the real first
+    /// display, one saved screen that isn't connected ("DELL U4320Q", 3840 × 2160 px) with its
+    /// catalog name, and a paste plan for the confirmation sheet. Nothing touches the real state.
+    static func seededSnap() -> (snap: SnapModule, plan: GridImportPlan?, dir: URL) {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("newborg-preview-\(UUID().uuidString)", isDirectory: true)
+        let store = LayoutStore(directory: dir)
+        let dell = DisplayLayoutKey(vendorId: 4268, productId: 41120, pixelWidth: 3840, pixelHeight: 2160,
+                                    logicalWidth: 2560, logicalHeight: 1440, rotationDegrees: 0)
+        let home = LayoutTemplate.threeColumns.makeLayout(name: "Home", key: dell,
+                                                          usable: PixelRect(x: 0, y: 0, width: 3840, height: 2112))
+        let connected = DisplayInventory.all().first.map {
+            LayoutTemplate.mainAndSide.makeLayout(name: "Desk", key: $0.key, usable: $0.geometry.usablePixelRect)
+        }
+        try? store.update { lib in
+            lib.upsert(home)
+            try lib.assign(home.id, to: dell)
+            if let c = connected {
+                lib.upsert(c)
+                try lib.assign(c.id, to: c.displayKey)
+            }
+        }
+        var catalog = DisplayCatalog(directory: dir)
+        catalog.record([(key: dell, name: "DELL U4320Q")])
+        let snap = SnapModule(settings: SettingsStore(directory: dir), store: store,
+                              pasteboard: InMemoryGridPasteboard(), recordDisplayNames: false)
+
+        let lg = DisplayLayoutKey(vendorId: 7789, productId: 30471, pixelWidth: 3840, pixelHeight: 2160,
+                                  logicalWidth: 1920, logicalHeight: 1080, rotationDegrees: 0)
+        let lgUsable = PixelRect(x: 0, y: 50, width: 3840, height: 2110)
+        let grid = SnapGridTransfer(app: "Newborg Win Utils", appVersion: "0.1.4", platform: "Windows",
+                                    displayName: "DELL U4320Q",
+                                    display: SnapGridDisplay(pixelWidth: 3840, pixelHeight: 2160, logicalWidth: 2560,
+                                                             logicalHeight: 1440, scalePercent: 150),
+                                    layout: SnapGridLayout(home))
+        let current = LayoutTemplate.twoRows.makeLayout(name: "Rows", key: lg, usable: lgUsable)
+        let plan = try? GridImportPlan.make(grid: grid, targetKey: lg, targetName: "LG HDR 4K",
+                                            targetUsable: lgUsable, current: current)
+        return (snap, plan, dir)
     }
 
     static func renderView(_ v: NSView, appearance: NSAppearance.Name, to url: URL) {

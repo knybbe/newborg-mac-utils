@@ -30,23 +30,57 @@ final class LayoutLibraryTests: XCTestCase {
         XCTAssertEqual(lib.activeLayout(for: otherVendor)?.id, c.id)
     }
 
-    func testCopyToIncompatibleScreenIsRejectedWithoutChanges() throws {
+    var smaller: DisplayLayoutKey {
+        DisplayLayoutKey(vendorId: 7, productId: 8, pixelWidth: 2560, pixelHeight: 1440,
+                         logicalWidth: 2560, logicalHeight: 1440, rotationDegrees: 0)
+    }
+    var rotated180: DisplayLayoutKey { var k = key4K; k.rotationDegrees = 180; return k }
+
+    func testCopyToDifferentPixelSizeIsRejectedWithoutChanges() throws {
         var (lib, l) = try makeLibrary()
         let before = lib
-        XCTAssertThrowsError(try lib.copy(l.id, to: scaled)) {
-            guard case LayoutLibraryError.incompatibleDisplay = $0 else { return XCTFail() }
+        XCTAssertThrowsError(try lib.copy(l.id, to: smaller)) {
+            guard case SnapGridError.pixelSizeMismatch(let sentence) = $0 else { return XCTFail("\($0)") }
+            XCTAssertTrue(sentence.hasPrefix("This grid is for a 3840 × 2160 px screen, but"), sentence)
+            XCTAssertTrue(sentence.hasSuffix("is 2560 × 1440 px. A grid can only be copied to a screen with the same pixel size."), sentence)
         }
         XCTAssertEqual(lib, before)
     }
 
-    func testCopyRejectsWhenZonesWouldSitUnderMenuBar() throws {
+    func testCopyToDifferentScalingOrRotationLabelIsAllowed() throws {
         var (lib, l) = try makeLibrary()
-        XCTAssertThrowsError(try lib.copy(l.id, to: otherVendor, usableRect: PixelRect(x: 0, y: 80, width: 3840, height: 2080)))
+        let a = try lib.copy(l.id, to: scaled)
+        let b = try lib.copy(l.id, to: rotated180)
+        XCTAssertEqual(a.zones, l.zones)
+        XCTAssertEqual(b.zones, l.zones)
+        XCTAssertEqual(lib.activeLayout(for: scaled)?.id, a.id)
+    }
+
+    /// The menu-bar/Dock guard now scales the grid to the usable area instead of refusing.
+    func testCopyScalesWhenZonesWouldSitUnderMenuBar() throws {
+        var (lib, l) = try makeLibrary()
+        let u = PixelRect(x: 0, y: 80, width: 3840, height: 2080)
+        let c = try lib.copy(l.id, to: otherVendor, usableRect: u)
+        XCTAssertEqual(c.usableRect, u)
+        XCTAssertTrue(c.fits(in: u))
+        XCTAssertNoThrow(try c.validate())
+        XCTAssertEqual(c.zones.map(\.id), l.zones.map(\.id))
+        XCTAssertEqual(c.zones[0].rect.maxX, c.zones[1].rect.minX)
+        XCTAssertEqual(lib.activeLayout(for: otherVendor)?.id, c.id)
+    }
+
+    func testCopyPlanIsExactWhenZonesFit() throws {
+        let (lib, l) = try makeLibrary()
+        let plan = try lib.copyPlan(l.id, to: scaled, targetName: "B", usableRect: PixelRect(x: 0, y: 25, width: 3840, height: 2135))
+        XCTAssertFalse(plan.adjusted)
+        XCTAssertEqual(plan.layout.zones, l.zones)
+        XCTAssertNil(plan.replaces)
     }
 
     func testCopyTargetsOnlyCompatible() throws {
         let (lib, l) = try makeLibrary()
-        XCTAssertEqual(lib.copyTargets(for: l, among: [key4K, otherVendor, scaled]), [otherVendor])
+        XCTAssertEqual(lib.copyTargets(for: l, among: [key4K, otherVendor, scaled, smaller, rotated180]),
+                       [otherVendor, scaled, rotated180])
     }
 
     func testExportImportDuplicate() throws {

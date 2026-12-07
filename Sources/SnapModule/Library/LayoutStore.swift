@@ -9,9 +9,12 @@ public final class LayoutStore: ObservableObject {
     @Published public private(set) var library: LayoutLibrary
     @Published public private(set) var loadError: String?
     private let store: JSONFileStore<LayoutDocument>
+    /// The state directory holding `layouts.json` (and the sidecar `display-catalog.json`).
+    public let directory: URL
 
     public init(directory: URL = JSONFileStore<LayoutDocument>.supportDirectory()) {
-        store = JSONFileStore(url: directory.appendingPathComponent("layouts.json"),
+        self.directory = directory
+        store =JSONFileStore(url: directory.appendingPathComponent("layouts.json"),
                               decode: { try LayoutDocument.decode($0) },
                               validate: { try $0.validate() })
         do {
@@ -30,6 +33,21 @@ public final class LayoutStore: ObservableObject {
     }
 
     public func activeLayout(for d: DisplayInfo) -> ZoneLayout? { library.activeLayout(for: d.key) }
+
+    // MARK: Grid transfer
+
+    /// Saves the plan's layout as the target's active layout; returns the one-shot undo.
+    @discardableResult
+    public func applyGridPlan(_ plan: GridImportPlan) throws -> GridUndo {
+        var undo: GridUndo?
+        try update { undo = try $0.apply(plan) }
+        guard let undo else { throw LayoutLibraryError.unknownLayout }
+        return undo
+    }
+
+    public func undoGridChange(_ u: GridUndo) throws {
+        try update { $0.undo(u) }
+    }
 
     // MARK: Import / export
 

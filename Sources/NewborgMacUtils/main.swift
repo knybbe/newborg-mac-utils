@@ -1,6 +1,7 @@
 import AppKit
 
 Caps2CtrlCLI.runIfRequested()
+GridTransferSelfTest.runIfRequested()
 PreviewRenderer.runIfRequested()
 
 let app = NSApplication.shared
