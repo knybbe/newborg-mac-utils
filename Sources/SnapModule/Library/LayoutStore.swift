@@ -14,7 +14,7 @@ public final class LayoutStore: ObservableObject {
 
     public init(directory: URL = JSONFileStore<LayoutDocument>.supportDirectory()) {
         self.directory = directory
-        store =JSONFileStore(url: directory.appendingPathComponent("layouts.json"),
+        store = JSONFileStore(url: directory.appendingPathComponent("layouts.json"),
                               decode: { try LayoutDocument.decode($0) },
                               validate: { try $0.validate() })
         do {
