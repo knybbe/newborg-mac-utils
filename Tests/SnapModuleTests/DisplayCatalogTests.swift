@@ -25,6 +25,18 @@ final class DisplayCatalogTests: XCTestCase {
         XCTAssertEqual(c.url.lastPathComponent, "display-catalog.json")
     }
 
+    func testUTF8BOMIsTolerated() throws {
+        let dir = makeUniqueTempDir("catalog")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var c = DisplayCatalog(directory: dir)
+        XCTAssertTrue(c.record([(key: key4K, name: "Bom Screen")]))
+        let json = try Data(contentsOf: c.url)
+        try (Data([0xEF, 0xBB, 0xBF]) + json).write(to: c.url)
+        let again = DisplayCatalog(directory: dir)
+        XCTAssertFalse(again.loadedCorrupt)
+        XCTAssertEqual(again.name(for: key4K), "Bom Screen")
+    }
+
     func testRecordPersistsAndReloads() throws {
         let dir = makeUniqueTempDir("catalog")
         defer { try? FileManager.default.removeItem(at: dir) }

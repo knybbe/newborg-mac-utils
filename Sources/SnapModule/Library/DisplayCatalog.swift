@@ -49,8 +49,10 @@ public struct DisplayCatalog: Equatable, Sendable {
     }
 
     private static func read(_ url: URL) -> DisplayCatalogDocument? {
-        guard let data = try? Data(contentsOf: url), data.count <= maxBytes,
-              let doc = try? JSONDecoder().decode(DisplayCatalogDocument.self, from: data),
+        guard let raw = try? Data(contentsOf: url), raw.count <= maxBytes else { return nil }
+        // Tolerate a UTF-8 byte-order mark (some Windows editors add one).
+        let data = raw.starts(with: [0xEF, 0xBB, 0xBF]) ? raw.dropFirst(3) : raw
+        guard let doc = try? JSONDecoder().decode(DisplayCatalogDocument.self, from: data),
               doc.schemaVersion == schema else { return nil }
         return doc
     }
