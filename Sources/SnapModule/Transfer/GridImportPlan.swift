@@ -43,9 +43,39 @@ public struct GridImportPlan: Identifiable, Equatable, Sendable {
         return t0 + Int(scaled)
     }
 
+    /// True when copying `zones` unchanged from usable `s` into usable `t` would leave a gap (or
+    /// keep an overhang): some zone is flush with a side of `s`, and that side of `t` is elsewhere.
+    /// Example: a grid that fills a Windows desktop above a 48 px taskbar, pasted on a screen whose
+    /// usable area reaches the bottom, must grow to the new bottom instead of stopping 48 px short.
+    static func flushEdgesMove(_ zones: [Zone], from s: PixelRect, to t: PixelRect) -> Bool {
+        (s.minX != t.minX && zones.contains { $0.rect.minX == s.minX })
+            || (s.maxX != t.maxX && zones.contains { $0.rect.maxX == s.maxX })
+            || (s.minY != t.minY && zones.contains { $0.rect.minY == s.minY })
+            || (s.maxY != t.maxY && zones.contains { $0.rect.maxY == s.maxY })
+    }
+
+    /// Maps every zone edge from usable `s` to usable `t` with `mapEdge` (shared edges stay shared,
+    /// sides of `s` land exactly on sides of `t`). Throws `.tooSmall` if a zone would vanish.
+    static func scaleZones(_ zones: [Zone], from s: PixelRect, to t: PixelRect) throws -> [Zone] {
+        guard s.isPositive, t.isPositive else { throw SnapGridError.tooSmall }
+        var placed: [Zone] = []
+        placed.reserveCapacity(zones.count)
+        for z in zones {
+            let x0 = mapEdge(z.rect.minX, from: s.x, s.width, to: t.x, t.width)
+            let x1 = mapEdge(z.rect.maxX, from: s.x, s.width, to: t.x, t.width)
+            let y0 = mapEdge(z.rect.minY, from: s.y, s.height, to: t.y, t.height)
+            let y1 = mapEdge(z.rect.maxY, from: s.y, s.height, to: t.y, t.height)
+            guard x1 - x0 >= 1, y1 - y0 >= 1 else { throw SnapGridError.tooSmall }
+            placed.append(Zone(id: z.id, rect: PixelRect(minX: x0, minY: y0, maxX: x1, maxY: y1)))
+        }
+        return placed
+    }
+
     /// Places `zones` (saved against `sourceUsable` on a `sourcePixelWidth` × `sourcePixelHeight`
     /// screen) onto a target screen. Refuses a different pixel size with the spec sentence.
-    /// 1. All zones fit the target usable rect → exact copy. 2. Else proportional edge scaling.
+    /// 1. All zones fit the target usable rect and no zone is flush with a usable side that moves
+    ///    → exact copy. 2. Else proportional edge scaling (the grid tiles the target exactly like
+    ///    the source: no overlap, no new gap).
     public static func make(name: String, zones: [Zone], sourceUsable s: PixelRect,
                             sourcePixelWidth: Int, sourcePixelHeight: Int,
                             sourceName: String, sourcePlatform: String? = nil,
@@ -57,23 +87,13 @@ public struct GridImportPlan: Identifiable, Equatable, Sendable {
                 targetWidth: targetKey.pixelWidth, targetHeight: targetKey.pixelHeight))
         }
         guard t.isPositive else { throw SnapGridError.doesNotFit(.outOfBounds(zones.first?.id ?? "")) }
-        var placed: [Zone]
+        let placed: [Zone]
         let adjusted: Bool
-        if zones.allSatisfy({ t.contains($0.rect) }) {
+        if zones.allSatisfy({ t.contains($0.rect) }) && !flushEdgesMove(zones, from: s, to: t) {
             placed = zones
             adjusted = false
         } else {
-            guard s.isPositive else { throw SnapGridError.tooSmall }
-            placed = []
-            placed.reserveCapacity(zones.count)
-            for z in zones {
-                let x0 = mapEdge(z.rect.minX, from: s.x, s.width, to: t.x, t.width)
-                let x1 = mapEdge(z.rect.maxX, from: s.x, s.width, to: t.x, t.width)
-                let y0 = mapEdge(z.rect.minY, from: s.y, s.height, to: t.y, t.height)
-                let y1 = mapEdge(z.rect.maxY, from: s.y, s.height, to: t.y, t.height)
-                guard x1 - x0 >= 1, y1 - y0 >= 1 else { throw SnapGridError.tooSmall }
-                placed.append(Zone(id: z.id, rect: PixelRect(minX: x0, minY: y0, maxX: x1, maxY: y1)))
-            }
+            placed = try scaleZones(zones, from: s, to: t)
             adjusted = true
         }
         let layout = ZoneLayout(id: UUID(), name: name, displayKey: targetKey, usableRect: t, zones: placed)

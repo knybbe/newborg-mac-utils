@@ -69,12 +69,24 @@ final class LayoutLibraryTests: XCTestCase {
         XCTAssertEqual(lib.activeLayout(for: otherVendor)?.id, c.id)
     }
 
-    func testCopyPlanIsExactWhenZonesFit() throws {
+    func testCopyPlanIsExactWhenUsableAreaMatches() throws {
         let (lib, l) = try makeLibrary()
-        let plan = try lib.copyPlan(l.id, to: scaled, targetName: "B", usableRect: PixelRect(x: 0, y: 25, width: 3840, height: 2135))
+        let plan = try lib.copyPlan(l.id, to: scaled, targetName: "B", usableRect: usable)
         XCTAssertFalse(plan.adjusted)
         XCTAssertEqual(plan.layout.zones, l.zones)
         XCTAssertNil(plan.replaces)
+    }
+
+    /// Copy to a screen whose menu bar is shorter: the columns grow to its top instead of leaving a gap.
+    func testCopyPlanGrowsToALargerUsableArea() throws {
+        let (lib, l) = try makeLibrary()
+        let u = PixelRect(x: 0, y: 25, width: 3840, height: 2135)
+        let plan = try lib.copyPlan(l.id, to: scaled, targetName: "B", usableRect: u)
+        XCTAssertTrue(plan.adjusted)
+        XCTAssertEqual(plan.layout.zones.map(\.rect.minY), [25, 25])
+        XCTAssertEqual(plan.layout.zones.map(\.rect.maxY), [2160, 2160])
+        XCTAssertEqual(plan.layout.zones.map(\.rect.minX), l.zones.map(\.rect.minX))
+        CopyGeometryChecks.assertTiles(plan.layout.zones, u)
     }
 
     func testCopyTargetsOnlyCompatible() throws {

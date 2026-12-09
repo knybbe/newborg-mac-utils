@@ -61,13 +61,51 @@ final class GridImportPlanTests: XCTestCase {
         XCTAssertNoThrow(try plan.layout.validate(minZoneSize: 1))
     }
 
-    func testExactCopyWhenZonesFit() throws {
+    func testExactCopyWhenUsableAreaIsTheSame() throws {
+        let grid = try golden(goldenMac)
+        let plan = try GridImportPlan.make(grid: grid, targetKey: winKey, targetName: "T", targetUsable: macUsable, current: nil)
+        XCTAssertFalse(plan.adjusted)
+        XCTAssertEqual(plan.layout.zones, grid.layout.zones)
+        XCTAssertEqual(plan.layout.usableRect, macUsable)
+    }
+
+    /// Zones that don't touch a side that moved keep their exact pixels.
+    func testExactCopyWhenNoZoneTouchesAMovedSide() throws {
+        let src = ZoneLayout(name: "Centre", displayKey: macKey, usableRect: macUsable, zones: [
+            Zone(id: "a", rect: PixelRect(x: 400, y: 300, width: 1500, height: 1200)),
+            Zone(id: "b", rect: PixelRect(x: 1900, y: 300, width: 1500, height: 1200)),
+        ])
+        let target = PixelRect(x: 0, y: 0, width: 3840, height: 2112)
+        let plan = try GridImportPlan.make(layout: src, sourceName: "S", targetKey: winKey, targetName: "T",
+                                           targetUsable: target, current: nil)
+        XCTAssertFalse(plan.adjusted)
+        XCTAssertEqual(plan.layout.zones, src.zones)
+    }
+
+    /// 0.1.16 bug fix: a grid that fills its usable area used to be copied unchanged into a larger
+    /// usable area, leaving a strip with no zone (and windows from the source screen overlapping
+    /// differently sized zones). It now grows to the new sides: no gap, no overlap.
+    func testGridFillingItsAreaGrowsIntoALargerUsableArea() throws {
         let grid = try golden(goldenMac)
         let target = PixelRect(x: 0, y: 25, width: 3840, height: 2135)
         let plan = try GridImportPlan.make(grid: grid, targetKey: winKey, targetName: "T", targetUsable: target, current: nil)
-        XCTAssertFalse(plan.adjusted)
-        XCTAssertEqual(plan.layout.zones, grid.layout.zones)
-        XCTAssertEqual(plan.layout.usableRect, target)
+        XCTAssertTrue(plan.adjusted)
+        // 1055 · 2135 / 2110 = 1067.5 → 1068.
+        XCTAssertEqual(plan.layout.zones, [
+            Zone(id: "zone-1", rect: PixelRect(x: 0, y: 25, width: 3840, height: 1068)),
+            Zone(id: "zone-2", rect: PixelRect(x: 0, y: 1093, width: 3840, height: 1067)),
+        ])
+        CopyGeometryChecks.assertTiles(plan.layout.zones, target)
+    }
+
+    func testWindowsGridOntoScreenWithoutTaskbarFillsToTheBottom() throws {
+        let grid = try golden(goldenWindows)
+        let full = PixelRect(x: 0, y: 0, width: 3840, height: 2160)
+        let plan = try GridImportPlan.make(grid: grid, targetKey: winKey, targetName: "T", targetUsable: full, current: nil)
+        XCTAssertTrue(plan.adjusted)
+        XCTAssertEqual(plan.layout.zones.map(\.rect.maxY), [2160, 2160, 2160])
+        XCTAssertEqual(plan.layout.zones.map(\.rect.minX), [0, 1280, 2560])
+        CopyGeometryChecks.assertTiles(plan.layout.zones, full)
     }
 
     func testPlanAlwaysGetsAFreshId() throws {
