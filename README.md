@@ -10,7 +10,7 @@ One small macOS 13+ menu bar app with four tools and a keyboard switch:
 | **Displays** | Zenbook Duo arrangements: **Left**, **Right**, **Tent** (both Duo screens mirror) and **Top Strip** (upper screen above the MacBook). Public Quartz Display Services transactions, 15-second Keep/Go Back confirmation, remembered per set of connected screens. |
 | **Caps2Ctrl** | *Settings → General → Keyboard*: make Caps Lock work as Control on your keyboards. Uses the same per-keyboard setting as System Settings › Keyboard › Modifier Keys, keeps your other modifier mappings, and turning it off puts back what was there before. Off by default. See [docs/caps2ctrl.md](docs/caps2ctrl.md). |
 
-Status: **v0.1.15 (development)** — see [the plan](docs/superpowers/plans/2026-11-07-newborg-mac-utils-v0.1.md) and [spec](docs/superpowers/specs/2026-11-06-newborg-mac-utils-design.md).
+Status: **v0.1.16 (development)** — see [the plan](docs/superpowers/plans/2026-11-07-newborg-mac-utils-v0.1.md) and [spec](docs/superpowers/specs/2026-11-06-newborg-mac-utils-design.md).
 
 ## Build
 

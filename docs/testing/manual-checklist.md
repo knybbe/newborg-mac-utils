@@ -34,6 +34,12 @@ Run `scripts/build-app.sh` and open `build/Newborg Mac Utils.app` (or install a 
 - [ ] Copy to: only screens with the same pixel size listed (scaling may differ); others show why. A copy onto a screen with a different menu bar/Dock is adjusted to fit; Undo puts back the previous grid.
 - [ ] Two identical 42" 4K monitors share one layout.
 
+## Snap fixes (0.1.16)
+- [ ] Shift-drag a window taller than the target zone (e.g. a full-height Safari/Chrome/VS Code window) into a bottom zone and into a full-height column: it ends exactly at the top of the Dock, never under it or at the screen bottom. Repeat with the Dock on the left/right and with a 1.5x "looks like" mode.
+- [ ] Same with VoiceOver on (AXEnhancedUserInterface) and with an Electron app (Slack, VS Code): the height is applied, and VoiceOver still works afterwards.
+- [ ] An app with a minimum size larger than the zone (e.g. System Settings) shows the "limits its size" toast and stays fully above the Dock.
+- [ ] Copy to / Paste Grid onto a screen whose menu bar or Dock differs: zones tile the usable area edge to edge (no strip without a zone, no overlap); windows snapped into neighbouring zones don't overlap.
+
 ## Snap grid transfer (0.1.15)
 - [ ] `NewborgMacUtils --selftest-gridtransfer` prints only PASS lines and `GRIDTRANSFER_SELFTEST PASS`; the clipboard text is the same afterwards.
 - [ ] Settings › Snap › Layouts: change a screen's scaling (or unplug it) → its grid is listed under "Saved screens that aren't connected" with its name, pixel size and an "Inactive" badge; no Edit Layout there. The popover shows "N saved screens aren't connected — see Settings › Snap."
