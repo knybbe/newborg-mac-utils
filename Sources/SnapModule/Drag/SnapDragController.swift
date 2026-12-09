@@ -158,22 +158,37 @@ final class SnapDragController {
     private func finish(at p: CGPoint, modifiers: NSEvent.ModifierFlags) {
         defer { cancel() }
         guard session.isConfirmed, modifiers.contains(modifier), let w = window, let sel = selection, let d = display else { return }
-        let target = d.geometry.globalRect(for: sel.rect)
+        // Zone → points, limited to the usable area (menu bar and Dock excluded).
+        let visible = d.geometry.usableLogicalFrame
+        let target = SnapFrameMath.clamp(d.geometry.globalRect(for: sel.rect), to: visible)
         // Let the window server finish the drag, then apply once and read back.
-        axQueue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+        let q = axQueue, settle = Self.settleDelay
+        q.asyncAfter(deadline: .now() + 0.05) {
             guard w.isAlive else { return }
-            let got = w.setFrame(target)
-            asyncOnMain { [weak self] in
-                guard let self else { return }
-                if let got, abs(got.width - target.width) > 1 || abs(got.height - target.height) > 1 {
-                    let px = d.geometry.pixelRect(for: got)
-                    self.toast.show("This app limits its size to \(px.width) × \(px.height) px", near: p)
-                } else if got == nil {
-                    self.toast.show("This window can’t be moved", near: p)
+            let first = w.setFrame(target, within: visible)
+            // One settle check (a one-shot dispatch, no timer): some apps restore their old size a
+            // moment after the write, or the end of the drag moves the window again. Apply once more
+            // if the frame drifted away from a target it had reached.
+            q.asyncAfter(deadline: .now() + settle) { [weak self] in
+                guard self != nil else { return }
+                let settled = w.frame
+                let final = SnapFrameMath.drifted(settled: settled, firstReadBack: first, target: target)
+                    ? w.setFrame(target, within: visible) : (settled ?? first)
+                asyncOnMain { [weak self] in
+                    guard let self else { return }
+                    if let final, abs(final.width - target.width) > 1 || abs(final.height - target.height) > 1 {
+                        let px = d.geometry.pixelRect(for: final)
+                        self.toast.show("This app limits its size to \(px.width) × \(px.height) px", near: p)
+                    } else if final == nil {
+                        self.toast.show("This window can’t be moved", near: p)
+                    }
                 }
             }
         }
     }
+
+    /// How long after the write the frame is read again (on the AX queue, once per snap).
+    nonisolated static let settleDelay: TimeInterval = 0.15
 }
 
 extension SnapDragController: SupervisedHook {

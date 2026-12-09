@@ -179,17 +179,49 @@ public final class AXWindow: Equatable, @unchecked Sendable {
     /// server clamps it against the display/Dock. Size again after the move: many apps restore or
     /// ignore AXSize once AXPosition is written after it. If the read-back is still more than 1 pt off,
     /// the same four writes run once more.
+    ///
+    /// `visible` (the screen's `visibleFrame` in top-left coordinates) makes Snap safe for windows
+    /// taller than their zone: the request is clamped to it (`SnapFrameMath.clamp`), and a window
+    /// whose app refuses the smaller size is moved up so it ends at the Dock instead of hanging
+    /// under it to the bottom of the screen (`SnapFrameMath.keepInsideOrigin`).
+    ///
+    /// While writing, the app's `AXEnhancedUserInterface` is switched off (and restored after):
+    /// with it on (VoiceOver, some window tools, Chromium/Electron apps) the app animates each
+    /// change, and a size written mid-animation is dropped — the window keeps its old height.
     /// Returns the frame the app actually accepted (it may enforce a minimum size), or nil if unreadable.
     @discardableResult
-    public func setFrame(_ r: CGRect) -> CGRect? {
-        var origin = r.origin, size = r.size
+    public func setFrame(_ r: CGRect, within visible: CGRect? = nil) -> CGRect? {
+        let target = visible.map { SnapFrameMath.clamp(r, to: $0) } ?? r
+        var origin = target.origin, size = target.size
         guard let pos = AXValueCreate(.cgPoint, &origin), let sz = AXValueCreate(.cgSize, &size) else { return nil }
-        return AXFrameWritePlan.apply(target: r, write: { w in
-            switch w {
-            case .size: _ = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sz)
-            case .position: _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pos)
+        return withEnhancedUserInterfaceOff {
+            var got = AXFrameWritePlan.apply(target: target, write: { w in
+                switch w {
+                case .size: _ = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, sz)
+                case .position: _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, pos)
+                }
+            }, read: { frame })
+            if let v = visible, let g = got, var o = SnapFrameMath.keepInsideOrigin(actual: g, target: target, visible: v),
+               let p = AXValueCreate(.cgPoint, &o) {
+                _ = AXUIElementSetAttributeValue(element, kAXPositionAttribute as CFString, p)
+                got = frame
             }
-        }, read: { frame })
+            return got
+        }
+    }
+
+    static let enhancedUserInterfaceAttribute = "AXEnhancedUserInterface" as CFString
+
+    /// Runs `body` with the owning app's `AXEnhancedUserInterface` off, restoring it afterwards
+    /// (only touched when it was on).
+    private func withEnhancedUserInterfaceOff<T>(_ body: () -> T) -> T {
+        let app = Self.application(pid)
+        var value: AnyObject?
+        let wasOn = AXUIElementCopyAttributeValue(app, Self.enhancedUserInterfaceAttribute, &value) == .success
+            && (value as? Bool) == true
+        if wasOn { _ = AXUIElementSetAttributeValue(app, Self.enhancedUserInterfaceAttribute, kCFBooleanFalse) }
+        defer { if wasOn { _ = AXUIElementSetAttributeValue(app, Self.enhancedUserInterfaceAttribute, kCFBooleanTrue) } }
+        return body()
     }
 
     /// CG window number for capture, matched by owner pid and exact bounds. nil when ambiguous.
