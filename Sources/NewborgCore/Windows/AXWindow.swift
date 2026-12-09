@@ -210,17 +210,16 @@ public final class AXWindow: Equatable, @unchecked Sendable {
         }
     }
 
-    static let enhancedUserInterfaceAttribute = "AXEnhancedUserInterface" as CFString
-
     /// Runs `body` with the owning app's `AXEnhancedUserInterface` off, restoring it afterwards
     /// (only touched when it was on).
     private func withEnhancedUserInterfaceOff<T>(_ body: () -> T) -> T {
         let app = Self.application(pid)
+        let attr = "AXEnhancedUserInterface" as CFString
         var value: AnyObject?
-        let wasOn = AXUIElementCopyAttributeValue(app, Self.enhancedUserInterfaceAttribute, &value) == .success
+        let wasOn = AXUIElementCopyAttributeValue(app, attr, &value) == .success
             && (value as? Bool) == true
-        if wasOn { _ = AXUIElementSetAttributeValue(app, Self.enhancedUserInterfaceAttribute, kCFBooleanFalse) }
-        defer { if wasOn { _ = AXUIElementSetAttributeValue(app, Self.enhancedUserInterfaceAttribute, kCFBooleanTrue) } }
+        if wasOn { _ = AXUIElementSetAttributeValue(app, attr, kCFBooleanFalse) }
+        defer { if wasOn { _ = AXUIElementSetAttributeValue(app, attr, kCFBooleanTrue) } }
         return body()
     }
 
