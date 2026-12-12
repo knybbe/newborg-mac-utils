@@ -1,9 +1,10 @@
 name: CI
 
+# No pull_request trigger: this job runs on a self-hosted Mac, and in a public repository a pull
+# request from a fork must never be able to run code there. Do not add one.
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:

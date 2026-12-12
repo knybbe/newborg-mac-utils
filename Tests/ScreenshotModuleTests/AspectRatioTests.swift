@@ -1,5 +1,5 @@
 // Adapted from MacScreenshot (https://github.com/knybbe/MacScreenshot, commit cf35b00).
-// Copyright (c) 2026 knybbe. MIT License — see NOTICE.md.
+// Copyright (c) 2026 knybbe. MIT License — see THIRD_PARTY_NOTICES.md.
 import XCTest
 @testable import ScreenshotModule
 

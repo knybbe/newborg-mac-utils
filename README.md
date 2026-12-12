@@ -1,6 +1,10 @@
 # Newborg Mac Utils
 
-One small macOS 13+ menu bar app with four tools and a keyboard switch:
+One small macOS 13+ menu bar app (Swift, no third-party dependencies, no
+telemetry) with four tools and a keyboard switch. Download and release notes:
+<https://knybbe.github.io/newborg-labs/apple/> · Licence: [MIT](LICENSE)
+· Windows counterpart: [Newborg Win Utils](https://github.com/knybbe/newborg-win-utils).
+
 
 | | |
 |---|---|
@@ -10,7 +14,22 @@ One small macOS 13+ menu bar app with four tools and a keyboard switch:
 | **Displays** | Zenbook Duo arrangements: **Left**, **Right**, **Tent** (both Duo screens mirror) and **Top Strip** (upper screen above the MacBook). Public Quartz Display Services transactions, 15-second Keep/Go Back confirmation, remembered per set of connected screens. |
 | **Caps2Ctrl** | *Settings → General → Keyboard*: make Caps Lock work as Control on your keyboards. Uses the same per-keyboard setting as System Settings › Keyboard › Modifier Keys, keeps your other modifier mappings, and turning it off puts back what was there before. Off by default. See [docs/caps2ctrl.md](docs/caps2ctrl.md). |
 
-Status: **v0.1.16 (development)** — see [the plan](docs/superpowers/plans/2026-11-07-newborg-mac-utils-v0.1.md) and [spec](docs/superpowers/specs/2026-11-06-newborg-mac-utils-design.md).
+Status: **v0.1.16 (preview)** — see [the plan](docs/superpowers/plans/2026-11-07-newborg-mac-utils-v0.1.md) and [spec](docs/superpowers/specs/2026-11-06-newborg-mac-utils-design.md).
+
+## Install
+
+1. Download `NewborgMacUtils-<version>.dmg` and its `.sha256` file from the
+   [Apple Labs page](https://knybbe.github.io/newborg-labs/apple/) or this repository's
+   [Releases](https://github.com/knybbe/newborg-mac-utils/releases), and compare
+   `shasum -a 256 NewborgMacUtils-<version>.dmg` with the file.
+2. Open the DMG and drag the app to *Applications*.
+3. Releases are **not notarized** (that needs a paid Apple Developer Program membership), so on
+   first launch right-click the app and choose *Open*, or use *System Settings → Privacy &
+   Security → Open Anyway*.
+4. Grant *Accessibility* (and *Screen Recording* for window screenshots) when asked.
+
+Uninstall by moving the app to the Trash; settings are under
+`~/Library/Application Support/Newborg Mac Utils/` (see *Data* below) and can be deleted by hand.
 
 ## Build
 
@@ -47,6 +66,6 @@ Developer flags: `--perf-probe [seconds]` prints launch-to-ready, idle CPU and m
 
 ## Licence
 
-MIT. Screenshot model code is reused from MacScreenshot (MIT) — see [NOTICE.md](NOTICE.md). No third-party dependencies.
+MIT — see [LICENSE](LICENSE). Screenshot model code is reused from MacScreenshot (MIT, same author); details in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No third-party dependencies.
 
 Copyright © 2026 Kim Nyberg.

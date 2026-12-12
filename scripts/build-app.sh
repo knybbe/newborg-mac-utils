@@ -17,7 +17,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/NewborgMacUtils" "$APP/Contents/MacOS/NewborgMacUtils"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
-cp LICENSE NOTICE.md "$APP/Contents/Resources/"
+cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 
 ICONSET="$OUT/AppIcon.iconset"
 if [ ! -f "$OUT/AppIcon.icns" ] || [ scripts/make-icon.swift -nt "$OUT/AppIcon.icns" ]; then

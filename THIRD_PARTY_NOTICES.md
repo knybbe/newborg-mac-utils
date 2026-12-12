@@ -1,8 +1,16 @@
-# Notices
+# Third-party notices
 
-Newborg Mac Utils is MIT licensed (see `LICENSE`).
+Newborg Mac Utils is licensed under the MIT License (see [LICENSE](LICENSE)).
+Copyright (c) 2026 Kim Nyberg.
 
-## MacScreenshot
+## Dependencies
+
+None. The Swift package has no third-party dependencies (`Package.swift` lists no packages), and
+the app uses only Apple system frameworks (AppKit, SwiftUI, ApplicationServices, ScreenCaptureKit,
+CoreGraphics, IOKit and similar) that ship with macOS. The app bundles no fonts; the app icon is
+original artwork drawn by `scripts/make-icon.swift`.
+
+## Adapted code: MacScreenshot (same author)
 
 The Screenshot module reuses code from MacScreenshot by the same author
 (<https://github.com/knybbe/MacScreenshot>, commit `cf35b0016095c7d69cb7ca9f0d758d41de76cb55`):
@@ -37,7 +45,3 @@ SOFTWARE.
 
 The Window Menu module is an original clean-room implementation written for this project.
 No code from MacWinMenu is included.
-
-## Third-party code
-
-None. Newborg Mac Utils uses only Apple system frameworks.

@@ -13,7 +13,7 @@
 - macOS 13+ deployment target; Apple Silicon first.
 - Bundle ID `fi.iki.kny.NewborgMacUtils`; `LSUIElement` = true; app name "Newborg Mac Utils".
 - Licence MIT. Allowed dependency licences: MIT, BSD, Apache, zlib, PSF-2.0, IJG. No GPL/LGPL/AGPL/MPL/OFL. v0.1 has zero dependencies.
-- Window Menu is a clean-room rewrite: no code from `MacWinMenu`. MacScreenshot code may be reused with its MIT notice (`NOTICE.md`).
+- Window Menu is a clean-room rewrite: no code from `MacWinMenu`. MacScreenshot code may be reused with its MIT notice (`THIRD_PARTY_NOTICES.md`).
 - Snap layouts are integer rectangles in display-mode pixels, top-left origin. Never proportions. Copy only between copy-compatible displays (same pixel canvas, logical size, rotation). No scaling or clipping.
 - Public APIs only: no private CGS, no TCC resets, no quarantine stripping, no root.
 - No polling timers at idle; no telemetry; manual update checks only; manifest URL `https://knybbe.github.io/newborg-labs/apple/newborg-mac-utils/version.json`.
@@ -28,7 +28,7 @@
 
 ```
 Package.swift
-NOTICE.md                                  MacScreenshot MIT notice
+THIRD_PARTY_NOTICES.md                                  MacScreenshot MIT notice
 Sources/NewborgCore/
   Geometry/PixelGeometry.swift             PixelRect, PixelPoint, DisplayGeometry (pixel<->global logical)
   Displays/DisplayIdentity.swift           DisplayLayoutKey, DisplayDescriptor, copy compatibility
@@ -144,7 +144,7 @@ scripts/build-app.sh                       release build -> .app (+ optional DMG
 
 ## Task 8: Screenshot module (reuse MacScreenshot)
 
-Move `AspectRatio`, `DimensionPreservation`, `WindowSizePreset`, `WindowFrameCalculator` and their tests verbatim (MIT notice in `NOTICE.md`). New `ScreenshotResizer` uses `WindowTracker`'s snapshot + `AXWindow.setFrame` and labels sizes as "points". New `CaptureService`: ScreenCaptureKit `SCScreenshotManager` on macOS 14+, `CGWindowListCreateImage` on 13 (loaded only via `#available`), async time-bounded `screencapture -c -o -l<id>` fallback; image data prepared before touching the pasteboard; frame capture only after confirmation. Views: target window card, ratio grid, exact presets, capture button.
+Move `AspectRatio`, `DimensionPreservation`, `WindowSizePreset`, `WindowFrameCalculator` and their tests verbatim (MIT notice in `THIRD_PARTY_NOTICES.md`). New `ScreenshotResizer` uses `WindowTracker`'s snapshot + `AXWindow.setFrame` and labels sizes as "points". New `CaptureService`: ScreenCaptureKit `SCScreenshotManager` on macOS 14+, `CGWindowListCreateImage` on 13 (loaded only via `#available`), async time-bounded `screencapture -c -o -l<id>` fallback; image data prepared before touching the pasteboard; frame capture only after confirmation. Views: target window card, ratio grid, exact presets, capture button.
 
 - [ ] Migrated tests pass unchanged. Commit `feat(screenshot): port MacScreenshot resize and capture`.
 
