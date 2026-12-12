@@ -28,6 +28,23 @@ Status: **v0.1.16 (preview)** — see [the plan](docs/superpowers/plans/2026-11-
    Security → Open Anyway*.
 4. Grant *Accessibility* (and *Screen Recording* for window screenshots) when asked.
 
+### Homebrew
+
+Homebrew installs the same DMG from the GitHub release, in addition to the direct download:
+
+```bash
+brew install --cask knybbe/tap/newborg-mac-utils
+brew upgrade --cask newborg-mac-utils      # later versions
+brew uninstall --cask newborg-mac-utils    # add --zap to also delete settings and logs
+```
+
+The cask lives in [knybbe/homebrew-tap](https://github.com/knybbe/homebrew-tap). The app is not
+notarized, and Homebrew keeps the download quarantine (`--no-quarantine` no longer exists), so the
+first launch is blocked exactly as with the DMG: allow it once with *System Settings → Privacy &
+Security → Open Anyway*, or right-click the app and choose *Open*. The cask does not remove the
+quarantine. After each release, `scripts/bump-cask.sh <version>` updates the cask (see
+[docs/homebrew.md](docs/homebrew.md)).
+
 Uninstall by moving the app to the Trash; settings are under
 `~/Library/Application Support/Newborg Mac Utils/` (see *Data* below) and can be deleted by hand.
 
